@@ -2,7 +2,7 @@
 
 Documento para orientar o ajuste da validação de licença/token no **APK** e da validação
 de licença no **CSCollect Manager** (doravante "apps clientes"), após a mudança feita no
-`CSCollectLicence` (gerador de licenças) que introduziu o campo `tipo_licenca` (`"Lite"` /
+`CSLicenca` (gerador de licenças) que introduziu o campo `tipo_licenca` (`"Lite"` /
 `"Pro"`).
 
 ## TL;DR — o que muda de fato para quem só valida assinatura
@@ -25,9 +25,9 @@ mexer em qualquer coisa** — se já seguem o padrão "bytes brutos primeiro", n
 nenhum ajuste para continuar aceitando os tokens; só é necessário ajuste se quiserem
 **usar** o campo `tipo_licenca` para liberar/bloquear funcionalidades.
 
-## O que mudou no gerador (`CSCollectLicence`)
+## O que mudou no gerador (`CSLicenca`)
 
-Repositório: `CSCollectLicence`, arquivo `licenca.py`, função `gerar_licenca()`.
+Repositório: `CSLicenca`, arquivo `licenca.py`, função `gerar_licenca()`.
 
 Antes, o payload assinado tinha estas chaves:
 
@@ -62,7 +62,7 @@ token = base64url(json_payload_bytes) + "." + base64url(hmac_sha256(json_payload
   codificado em UTF-8 — **mas para efeitos de verificação isso não importa**: o verificador
   nunca precisa re-serializar, só decodificar o base64url e comparar/ler os bytes que já
   vieram prontos.
-- `MASTER_KEY` = mesma chave secreta compartilhada entre `CSCollectLicence`, o APK e o
+- `MASTER_KEY` = mesma chave secreta compartilhada entre `CSLicenca`, o APK e o
   Manager (variável de ambiente `MASTER_KEY`, UTF-8 encoded como bytes da chave HMAC).
 - Algoritmo: `HMAC-SHA256`.
 
@@ -101,7 +101,7 @@ assinatura, byte a byte):
 ```
 
 Nota sobre `api_authorization`/`api_database_url`: continuam criptografados com **Fernet**
-(biblioteca `cryptography`, módulo `encryption.py` do `CSCollectLicence`) — isso **não
+(biblioteca `cryptography`, módulo `encryption.py` do `CSLicenca`) — isso **não
 mudou** nesta atualização e é independente da assinatura do token. Se o APK/Manager já
 sabem decifrar esses dois campos, nenhum ajuste é necessário ali.
 
@@ -147,12 +147,12 @@ mudança), tratar como `"Lite"`:
 tipo_licenca = payload.get("tipo_licenca", "Lite")
 ```
 
-Essa é a mesma regra usada no lado do gerador (`CSCollectLicence`) para o arquivo `.key` e
+Essa é a mesma regra usada no lado do gerador (`CSLicenca`) para o arquivo `.key` e
 para o banco Neon: **licenças antigas = Lite por padrão**.
 
 ## O que o APK e o Manager precisam decidir/implementar
 
-O `CSCollectLicence` só gera e assina o campo — a aplicação da regra de negócio (o que
+O `CSLicenca` só gera e assina o campo — a aplicação da regra de negócio (o que
 "Lite" libera/bloqueia versus "Pro") é responsabilidade de cada app cliente. Sugestão de
 escopo do que precisa ser feito em cada lugar:
 
@@ -173,12 +173,12 @@ escopo do que precisa ser feito em cada lugar:
 
 ## Referência rápida — banco de dados (Neon)
 
-Migração aplicada: `migration_neon_schema_v10.sql` (repositório `CSCollectLicence`).
+Migração aplicada: `migration_neon_schema_v10.sql` (repositório `CSLicenca`).
 
 | Tabela | Coluna | Tipo | Default | Observação |
 |---|---|---|---|---|
 | `clientes` | `tipo_licenca` | `VARCHAR(10)` | `'Lite'` | `CHECK (tipo_licenca IN ('Lite','Pro'))`. Espelha o valor assinado no token da licença. |
-| `activation_tokens` | `tipo_licenca` | `VARCHAR(10)` | `'Lite'` | `CHECK (tipo_licenca IN ('Lite','Pro'))`. Só para consulta administrativa (painel do `CSCollectLicence`) — o token avulso em si já carrega essa informação assinada. |
+| `activation_tokens` | `tipo_licenca` | `VARCHAR(10)` | `'Lite'` | `CHECK (tipo_licenca IN ('Lite','Pro'))`. Só para consulta administrativa (painel do `CSLicenca`) — o token avulso em si já carrega essa informação assinada. |
 
 Ambas as colunas já foram aplicadas em produção; registros pré-existentes foram
 automaticamente marcados `'Lite'` pelo `DEFAULT` do Postgres.

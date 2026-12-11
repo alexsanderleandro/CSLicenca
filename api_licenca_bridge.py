@@ -154,7 +154,7 @@ def buscar_cliente_por_cnpj(cnpj):
 
 
 class LicenseBridgeHandler(BaseHTTPRequestHandler):
-    server_version = 'CSCollectLicenseBridge/1.0'
+    server_version = 'CSLicencaBridge/1.0'
 
     def do_GET(self):
         parsed_url = urllib.parse.urlparse(self.path)

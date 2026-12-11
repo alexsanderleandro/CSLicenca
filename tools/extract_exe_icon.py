@@ -69,7 +69,7 @@ def extract_icon(exe_path: Path, out_ico: Path):
     return True
 
 if __name__ == '__main__':
-    exe = Path('dist') / 'CSCollectLicence.exe'
+    exe = Path('dist') / 'CSLicenca.exe'
     out = Path('dist') / 'extracted_icon.ico'
     ok = extract_icon(exe, out)
     if ok:

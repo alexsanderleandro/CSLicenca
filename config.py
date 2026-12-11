@@ -16,23 +16,48 @@ def get_app_dir():
         return os.path.dirname(os.path.abspath(__file__))
 
 
+CONFIG_FILENAME = 'cslicenca_config.json'
+# Nome usado antes da renomeação do projeto para CSLicenca; lido apenas como fallback.
+LEGACY_CONFIG_FILENAME = 'cscollect_config.json'
+
+
 def get_config_path():
-    """Retorna o caminho completo do arquivo de configuração JSON."""
-    return os.path.join(get_app_dir(), 'cscollect_config.json')
+    """Retorna o caminho completo do arquivo de configuração JSON (nome atual)."""
+    return os.path.join(get_app_dir(), CONFIG_FILENAME)
 
 
-def load_config():
-    """Carrega configurações do arquivo JSON. Retorna dict vazio se não existir."""
-    path = get_config_path()
-    if not os.path.isfile(path):
-        return {}
-    
+def get_legacy_config_path():
+    """Retorna o caminho do arquivo de configuração com o nome antigo."""
+    return os.path.join(get_app_dir(), LEGACY_CONFIG_FILENAME)
+
+
+def _read_json(path):
     try:
         with open(path, 'r', encoding='utf-8') as f:
             return json.load(f)
     except Exception as e:
-        print(f'Aviso: erro ao carregar config: {e}')
+        print(f'Aviso: erro ao carregar config ({os.path.basename(path)}): {e}')
         return {}
+
+
+def load_config():
+    """Carrega configurações do arquivo JSON. Retorna dict vazio se não existir.
+
+    Se só existir o arquivo com o nome antigo (cscollect_config.json), lê dele
+    e grava uma cópia com o nome atual. O arquivo antigo não é apagado.
+    """
+    path = get_config_path()
+    if os.path.isfile(path):
+        return _read_json(path)
+
+    legacy_path = get_legacy_config_path()
+    if not os.path.isfile(legacy_path):
+        return {}
+
+    config = _read_json(legacy_path)
+    if config and save_config(config):
+        print(f'Configuração migrada de {LEGACY_CONFIG_FILENAME} para {CONFIG_FILENAME}')
+    return config
 
 
 def save_config(config_dict):

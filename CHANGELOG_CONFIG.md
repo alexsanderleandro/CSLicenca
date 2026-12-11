@@ -3,7 +3,7 @@
 ## 📋 O que foi implementado
 
 ### 1. Sistema de Configuração Local (`config.py`)
-- ✅ Carrega/salva configurações em `cscollect_config.json`
+- ✅ Carrega/salva configurações em `cslicenca_config.json`
 - ✅ Detecta pasta do executável automaticamente (PyInstaller)
 - ✅ Suporta SQL Direto e API REST do Neon
 - ✅ Prioridade: variáveis de ambiente > arquivo JSON
@@ -72,7 +72,7 @@ python .\licenca.py
 ```
 
 O sistema:
-1. Lê `cscollect_config.json` automaticamente
+1. Lê `cslicenca_config.json` automaticamente
 2. Gera token assinado
 3. Salva arquivo `.key` (JSON com token)
 4. Registra CNPJs no banco Neon via REST
@@ -110,4 +110,4 @@ O sistema:
 1. Compilar executável: `.\build_exe.ps1`
 2. Criar `.env` com `MASTER_KEY`
 3. Executar `configurar_banco.exe` ou script Python
-4. Pronto! `cscollect_config.json` criado
+4. Pronto! `cslicenca_config.json` criado

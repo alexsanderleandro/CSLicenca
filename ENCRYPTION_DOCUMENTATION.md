@@ -46,7 +46,7 @@ is_encrypted(value: str) -> bool         # Detecta se já está criptografado
 
 ### Fluxo de Criptografia
 
-1. **Geração (CSCollectLicence)**:
+1. **Geração (CSLicenca)**:
    ```
    Credenciais originais (texto puro)
            ↓
@@ -74,7 +74,7 @@ is_encrypted(value: str) -> bool         # Detecta se já está criptografado
 |---------|----------|
 | `CSCollectManager/licenca.py` | Criptografa em `salvar_licenca_json()`, descriptografa em `carregar_licenca_de_arquivo()` |
 | `CSCollectManager/CSCollectManager/licenca.py` | Idem (versão duplicada) |
-| `CSCollectLicence/licenca.py` | Criptografa em `serializar_licenca()`, descriptografa em `carregar_licenca_de_arquivo()` |
+| `CSLicenca/licenca.py` | Criptografa em `serializar_licenca()`, descriptografa em `carregar_licenca_de_arquivo()` |
 | `CSCollect/encryption.py` (novo) | Módulo de criptografia para APK |
 
 ### Exemplo: Salvar com Criptografia

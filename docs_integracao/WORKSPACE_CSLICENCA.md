@@ -1,4 +1,4 @@
-# CSCollectLicence — Publicação da Licença no Banco (arq_licenca)
+# CSLicenca — Publicação da Licença no Banco (arq_licenca)
 
 ## Objetivo
 Garantir que, ao gerar/salvar a licença, o conteúdo do arquivo `.key` seja persistido também na coluna `clientes.arq_licenca` no Neon.

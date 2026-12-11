@@ -1,4 +1,4 @@
-# Licenciamento — CSCollectLicence
+# Licenciamento — CSLicenca
 
 Instruções rápidas (Windows / PowerShell):
 
@@ -29,7 +29,7 @@ Execute o script de configuração para salvar as credenciais localmente:
 python .\configurar_banco.py
 ```
 
-Isso criará `cscollect_config.json` na pasta do projeto/executável com suas credenciais.
+Isso criará `cslicenca_config.json` na pasta do projeto/executável com suas credenciais.
 
 **Configuração via variáveis de ambiente** (alternativa):
 
@@ -72,7 +72,7 @@ Escolha entre:
 - **SQL Direto**: Cole a `DATABASE_URL` completa do Neon
 - **API REST**: Cole a URL REST + API Key (JWT service_role)
 
-A configuração será salva em `cscollect_config.json` na mesma pasta.
+A configuração será salva em `cslicenca_config.json` na mesma pasta. Se existir apenas o arquivo antigo `cscollect_config.json`, ele é lido e copiado automaticamente para o nome novo (o antigo não é apagado).
 
 Mudanças de Schema (Neon)
 -------------------------
@@ -160,7 +160,7 @@ Gerar executável (Windows):
 .\build_exe.ps1
 ```
 
-O build criará `dist\CSCollectLicence.exe`. Depois, forneça `MASTER_KEY` por variável de ambiente ou crie um `.env` no mesmo diretório do executável antes de rodar.
+O build criará `dist\CSLicenca.exe`. Depois, forneça `MASTER_KEY` por variável de ambiente ou crie um `.env` no mesmo diretório do executável antes de rodar.
 ```
 
 Alternativa rápida (não persistente) — definir `MASTER_KEY` apenas para a sessão atual do PowerShell:

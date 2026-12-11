@@ -16,7 +16,7 @@ python -m pip install -r requirements.txt
 
 # Parâmetros
 $scriptEntry = 'gui_licenca.py'
-$appName = 'CSCollectLicence'
+$appName = 'CSLicenca'
 $addData = "assets;assets"
 $addEnv = ".env;."
 Write-Host "Gerando assets (version_build.txt e logo.ico) via tools/gen_build_assets.py"

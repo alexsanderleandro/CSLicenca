@@ -1,4 +1,4 @@
-# Guia Rápido - CSCollectLicence
+# Guia Rápido - CSLicenca
 
 ## 🚀 Configuração Inicial (Uma vez)
 
@@ -29,7 +29,7 @@ python .\configurar_banco.py
 - Cole a URL: `https://ep-dry-hall-acd532yy.apirest.sa-east-1.aws.neon.tech/neondb/rest/v1`
 - Cole o API Key (JWT service_role)
 
-Isso cria `cscollect_config.json` com suas credenciais.
+Isso cria `cslicenca_config.json` com suas credenciais.
 
 ---
 
@@ -79,11 +79,11 @@ Ao salvar, o sistema:
 .\build_exe.ps1
 ```
 
-O executável estará em `dist\CSCollectLicence.exe`.
+O executável estará em `dist\CSLicenca.exe`.
 
 **Importante**: 
 - Coloque `.env` ao lado do executável (com `MASTER_KEY`)
-- Execute `configurar_banco.py` na pasta do executável para criar `cscollect_config.json`
+- Execute `configurar_banco.py` na pasta do executável para criar `cslicenca_config.json`
 
 ---
 
@@ -128,7 +128,7 @@ O `token` contém **todos** os dados assinados com HMAC-SHA256.
 ## ⚙️ Opções de Configuração
 
 ### Arquivo JSON (Recomendado)
-`cscollect_config.json`:
+`cslicenca_config.json`:
 ```json
 {
   "neon_rest_url": "https://...",

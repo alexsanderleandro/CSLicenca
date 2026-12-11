@@ -19,6 +19,7 @@ dist/
 # Logs and local files
 *.log
 *.key
+cslicenca_config.json
 cscollect_config.json
 test_*.key
 

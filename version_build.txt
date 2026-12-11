@@ -16,11 +16,11 @@
                     '041604B0',  # Português Brasil
                     [
                         StringStruct('CompanyName', 'CEOsoftware'),
-                        StringStruct('FileDescription', 'CSCollectLicence'),
+                        StringStruct('FileDescription', 'CSLicenca'),
                         StringStruct('FileVersion', '26.08.10 rev. 1'),
-                        StringStruct('InternalName', 'CSCollectLicence.exe'),
-                        StringStruct('OriginalFilename', 'CSCollectLicence.exe'),
-                        StringStruct('ProductName', 'CSCollectLicence'),
+                        StringStruct('InternalName', 'CSLicenca.exe'),
+                        StringStruct('OriginalFilename', 'CSLicenca.exe'),
+                        StringStruct('ProductName', 'CSLicenca'),
                         StringStruct('CompanyName', 'CEOsoftware'),
                         StringStruct('LegalTrademarks', ''),
                         StringStruct('ProductVersion', '26.08.10 rev. 1'),

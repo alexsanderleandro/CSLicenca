@@ -24,7 +24,7 @@ python -m pip install -r requirements.txt
 
 # PyInstaller command
 $scriptEntry = 'gui_licenca.py'
-$appName = 'CSCollectLicence'
+$appName = 'CSLicenca'
 
 # incluir pasta assets e arquivo .env com MASTER_KEY
 $addData = "assets;assets"
@@ -32,7 +32,7 @@ $addEnv = ".env;."
 
 # Parâmetros
 $scriptEntry = 'gui_licenca.py'
-$appName = 'CSCollectLicence'
+$appName = 'CSLicenca'
 $addData = "assets;assets"
 $addEnv = ".env;."
 Write-Host "Gerando assets (version_build.txt e logo.ico) via tools/gen_build_assets.py"

@@ -2,7 +2,7 @@
 
 ## 📄 Formato do Arquivo de Licença (.key)
 
-O arquivo `.key` gerado pelo CSCollectLicence está em formato **JSON** com a seguinte estrutura:
+O arquivo `.key` gerado pelo CSLicenca está em formato **JSON** com a seguinte estrutura:
 
 ```json
 {

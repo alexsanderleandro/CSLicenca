@@ -1,5 +1,5 @@
 """
-Script de configuração rápida para CSCollectLicence.
+Script de configuração rápida para CSLicenca.
 Execute este script para configurar a conexão com o banco de dados Neon.
 """
 import os
@@ -12,7 +12,7 @@ from config import configure_database_interactive, get_config_path, load_config
 
 def main():
     print('=' * 60)
-    print('CSCollectLicence - Configuração de Banco de Dados')
+    print('CSLicenca - Configuração de Banco de Dados')
     print('=' * 60)
     
     # Mostra configuração atual se existir

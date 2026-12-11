@@ -24,10 +24,10 @@ def make_version_build():
     vt = re.sub(r'prodvers=\([^)]*\)', f'prodvers=({filevers})', vt)
     vt = re.sub(r"FileVersion', '.*?'", f"FileVersion', '{ver_full}'", vt)
     vt = re.sub(r"ProductVersion', '.*?'", f"ProductVersion', '{ver_full}'", vt)
-    # Force consistent product and file names to CSCollectLicence
-    vt = re.sub(r"StringStruct\('InternalName', '.*?'\)", "StringStruct('InternalName', 'CSCollectLicence.exe')", vt)
-    vt = re.sub(r"StringStruct\('OriginalFilename', '.*?'\)", "StringStruct('OriginalFilename', 'CSCollectLicence.exe')", vt)
-    vt = re.sub(r"StringStruct\('ProductName', '.*?'\)", "StringStruct('ProductName', 'CSCollectLicence')", vt)
+    # Force consistent product and file names to CSLicenca
+    vt = re.sub(r"StringStruct\('InternalName', '.*?'\)", "StringStruct('InternalName', 'CSLicenca.exe')", vt)
+    vt = re.sub(r"StringStruct\('OriginalFilename', '.*?'\)", "StringStruct('OriginalFilename', 'CSLicenca.exe')", vt)
+    vt = re.sub(r"StringStruct\('ProductName', '.*?'\)", "StringStruct('ProductName', 'CSLicenca')", vt)
     out.write_text(vt, encoding='utf-8')
     print('WROTE version_build.txt')
 

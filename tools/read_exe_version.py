@@ -1,5 +1,5 @@
 import pefile
-p='dist\\CSCollectLicence.exe'
+p='dist\\CSLicenca.exe'
 pe=pefile.PE(p)
 try:
     st = getattr(pe, 'FileInfo', None)

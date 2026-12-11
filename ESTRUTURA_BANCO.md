@@ -102,7 +102,7 @@ CREATE TABLE clientes (
 
 ### Manualmente (JSON)
 
-Arquivo: `cscollect_config.json`
+Arquivo: `cslicenca_config.json`
 
 ```json
 {

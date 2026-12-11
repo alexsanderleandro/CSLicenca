@@ -1,7 +1,7 @@
 """
 styles.py
 =========
-Tema visual do CSCollectLicence — claro, com identidade própria
+Tema visual do CSLicenca — claro, com identidade própria
 (não herda o tema escuro do CSCollectManager).
 """
 

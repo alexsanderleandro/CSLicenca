@@ -1,6 +1,6 @@
-# Análise de Melhorias - `CSCollectLicence`
+# Análise de Melhorias - `CSLicenca`
 
-Esta análise avalia cada uma das melhorias propostas em [melhorias_licenca_gui_licenca.md](file:///c:/Users/alex.CEOSOFTWAREAD/Documents/Python/VSCode/CSCollectLicence/melhorias_licenca_gui_licenca.md) para garantir que as alterações propostas não impactem o funcionamento atual do sistema de licenças.
+Esta análise avalia cada uma das melhorias propostas em [melhorias_licenca_gui_licenca.md](file:///c:/Users/alex.CEOSOFTWAREAD/Documents/Python/VSCode/CSLicenca/melhorias_licenca_gui_licenca.md) para garantir que as alterações propostas não impactem o funcionamento atual do sistema de licenças.
 
 ---
 
