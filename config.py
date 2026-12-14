@@ -94,28 +94,48 @@ def get_database_config():
     return None
 
 
+def get_csagente_database_url():
+    """Retorna a connection string do banco CSAgente (licenças do app CSAgente).
+
+    Prioridade:
+    1. Variável de ambiente CSAGENTE_DATABASE_URL
+    2. Arquivo JSON local (csagente_database_url)
+
+    Retorna string vazia se não estiver configurada.
+    """
+    url = os.environ.get('CSAGENTE_DATABASE_URL')
+    if url:
+        return url.strip()
+    return (load_config().get('csagente_database_url') or '').strip()
+
+
 def get_api_config():
-    """Retorna a configuração da API (api_url, api_token, database_url) do JSON local.
-    
-    Retorna: dict com chaves 'api_url', 'api_token', 'database_url' (podem ser strings vazias).
+    """Retorna a configuração da API do JSON local.
+
+    Retorna: dict com chaves 'api_url', 'api_token', 'database_url' e
+    'csagente_database_url' (podem ser strings vazias).
     """
     config = load_config()
     return {
         'api_url': config.get('api_url', ''),
         'api_token': config.get('api_token', ''),
         'database_url': config.get('database_url', ''),
+        'csagente_database_url': config.get('csagente_database_url', ''),
     }
 
 
-def save_api_config(api_url: str, api_token: str, database_url: str):
+def save_api_config(api_url: str, api_token: str, database_url: str, csagente_database_url: str = None):
     """Salva as configurações de API no arquivo JSON local.
-    
-    Mantém outras chaves existentes e atualiza apenas api_url, api_token e database_url.
+
+    Mantém outras chaves existentes e atualiza api_url, api_token, database_url
+    e, quando informado (não None), csagente_database_url.
     """
     config = load_config()
     config['api_url'] = api_url.strip()
     config['api_token'] = api_token.strip()
     config['database_url'] = database_url.strip()
+    if csagente_database_url is not None:
+        config['csagente_database_url'] = csagente_database_url.strip()
     return save_config(config)
 
 

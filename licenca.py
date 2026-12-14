@@ -44,6 +44,10 @@ try:
     from config import get_database_config
 except ImportError:
     get_database_config = None
+try:
+    from config import get_csagente_database_url
+except ImportError:
+    get_csagente_database_url = None
 from datetime import datetime, date, timezone
 from typing import Optional, List, Tuple, Dict, Any
 
@@ -292,51 +296,15 @@ def gerar_licenca(
         raise ValueError("É obrigatório informar pelo menos um CNPJ.")
     if not ids_celular:
         raise ValueError("É obrigatório informar pelo menos um ID de celular.")
-    # valida os nomes: um por CNPJ, na mesma ordem
-    if isinstance(nomes, str):
-        nomes = [n.strip() for n in nomes.split(',')]
-    nomes = [str(n).strip() for n in (nomes or [])]
-    if not nomes or not any(nomes):
-        raise ValueError("É obrigatório informar o nome do cliente.")
-    if len(nomes) != len(cnpjs):
-        raise ValueError(
-            f"Informe um nome para cada CNPJ: {len(cnpjs)} CNPJ(s) e {len(nomes)} nome(s)."
-        )
-    for i, n in enumerate(nomes):
-        if not n:
-            raise ValueError(f"O nome do CNPJ {cnpjs[i]} não pode ser vazio.")
-        if len(n) > 30:
-            raise ValueError(
-                f"O nome do cliente deve ter no máximo 30 caracteres: '{n}'."
-            )
-    nome_cliente = ','.join(nomes)
-
-    # valida servidor SQL e banco
-    if not sql_servidor or not str(sql_servidor).strip():
-        raise ValueError("É obrigatório informar o nome do servidor SQL.")
-    sql_servidor = str(sql_servidor).strip()
-    if len(sql_servidor) > 30:
-        raise ValueError("O nome do servidor SQL deve ter no máximo 30 caracteres.")
-    if not sql_banco or not str(sql_banco).strip():
-        raise ValueError("É obrigatório informar o nome do banco de dados.")
-    sql_banco = str(sql_banco).strip()
-    if len(sql_banco) > 30:
-        raise ValueError("O nome do banco de dados deve ter no máximo 30 caracteres.")
+    nomes, nome_cliente = _validar_nomes(cnpjs, nomes)
+    sql_servidor, sql_banco = _validar_sql(sql_servidor, sql_banco)
 
     # valida tipo de licença
     tipo_licenca = str(tipo_licenca).strip()
     if tipo_licenca not in ('Lite', 'Pro'):
         raise ValueError(f"tipo_licenca deve ser 'Lite' ou 'Pro', recebido: '{tipo_licenca}'.")
 
-    # Valida formato da validade se fornecido
-    if validade:
-        try:
-            if 'T' in validade or validade.endswith('Z'):
-                datetime.fromisoformat(validade.replace('Z', '+00:00'))
-            else:
-                date.fromisoformat(validade)
-        except ValueError:
-            raise ValueError(f"Formato de validade inválido: '{validade}'. Use YYYY-MM-DD ou formato ISO 8601.")
+    _validar_validade(validade)
 
     # 2) Monta o payload com os dados informados e metadados
     # registrar hora local com offset correto (ex: 2026-04-01T12:34:56+03:00)
@@ -357,15 +325,218 @@ def gerar_licenca(
     # via base64url-decode. Esses dois campos só devem existir no arquivo
     # .key criptografados via encrypt_field(), gravados por serializar_licenca().
 
-    # 3) Serializa para JSON (bytes UTF-8)
+    # 3) a 5) Serializa, assina e codifica
+    return _assinar_payload(payload)
+
+
+def _validar_nomes(cnpjs: List[str], nomes: Any) -> Tuple[List[str], str]:
+    """Valida os nomes das empresas (um por CNPJ, na mesma ordem, máx 30 cada).
+
+    Aceita lista ou string separada por vírgula. Retorna (nomes, nome_cliente),
+    onde `nome_cliente` é a junção por vírgula gravada no banco e no .key.
+    """
+    if isinstance(nomes, str):
+        nomes = [n.strip() for n in nomes.split(',')]
+    nomes = [str(n).strip() for n in (nomes or [])]
+    if not nomes or not any(nomes):
+        raise ValueError("É obrigatório informar o nome do cliente.")
+    if len(nomes) != len(cnpjs):
+        raise ValueError(
+            f"Informe um nome para cada CNPJ: {len(cnpjs)} CNPJ(s) e {len(nomes)} nome(s)."
+        )
+    for i, n in enumerate(nomes):
+        if not n:
+            raise ValueError(f"O nome do CNPJ {cnpjs[i]} não pode ser vazio.")
+        if len(n) > 30:
+            raise ValueError(
+                f"O nome do cliente deve ter no máximo 30 caracteres: '{n}'."
+            )
+    return nomes, ','.join(nomes)
+
+
+def _validar_sql(sql_servidor: str, sql_banco: str) -> Tuple[str, str]:
+    """Valida servidor SQL e banco (obrigatórios, máx 30). Retorna os valores sem espaços nas pontas."""
+    if not sql_servidor or not str(sql_servidor).strip():
+        raise ValueError("É obrigatório informar o nome do servidor SQL.")
+    sql_servidor = str(sql_servidor).strip()
+    if len(sql_servidor) > 30:
+        raise ValueError("O nome do servidor SQL deve ter no máximo 30 caracteres.")
+    if not sql_banco or not str(sql_banco).strip():
+        raise ValueError("É obrigatório informar o nome do banco de dados.")
+    sql_banco = str(sql_banco).strip()
+    if len(sql_banco) > 30:
+        raise ValueError("O nome do banco de dados deve ter no máximo 30 caracteres.")
+    return sql_servidor, sql_banco
+
+
+def _validar_validade(validade: str) -> None:
+    """Valida o formato da validade, se informada (YYYY-MM-DD ou ISO 8601)."""
+    if validade:
+        try:
+            if 'T' in validade or validade.endswith('Z'):
+                datetime.fromisoformat(validade.replace('Z', '+00:00'))
+            else:
+                date.fromisoformat(validade)
+        except ValueError:
+            raise ValueError(f"Formato de validade inválido: '{validade}'. Use YYYY-MM-DD ou formato ISO 8601.")
+
+
+def _assinar_payload(payload: Dict[str, Any]) -> str:
+    """Serializa o payload em JSON UTF-8, assina com HMAC-SHA256 (MASTER_KEY) e
+    devolve o token `base64url(json).base64url(assinatura)`."""
     dados = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-
-    # 4) Calcula assinatura HMAC-SHA256 usando a chave mestra
     assinatura = hmac.new(MASTER_KEY_BYTES, dados, hashlib.sha256).digest()
+    return f"{_b64u_encode(dados)}.{_b64u_encode(assinatura)}"
 
-    # 5) Codifica em base64url sem padding e concatena para formar o token
-    token = f"{_b64u_encode(dados)}.{_b64u_encode(assinatura)}"
-    return token
+
+# ---------------------------------------------------------------------------
+# Licença do app CSAgente
+#
+# Licença por CNPJ + lista de usuários (sem ID de aparelho e sem campos de API),
+# com tipo próprio (TIPOS_LICENCA_CSAGENTE). Mesmo formato de token e mesma
+# MASTER_KEY do CSColetor; o campo `aplicativo` no payload assinado identifica
+# a licença como do CSAgente. É gravada na tabela `clientes` do banco CSAgente
+# (connection string própria).
+# ---------------------------------------------------------------------------
+
+APLICATIVO_CSAGENTE = 'CSAgente'
+TIPOS_LICENCA_CSAGENTE = ('Anthropic/OpenAI/Google', 'CEOsoftware')
+MAX_USUARIO_CSAGENTE = 50
+
+
+def _validar_tipo_licenca_csagente(tipo_licenca: str) -> str:
+    tipo_licenca = str(tipo_licenca or '').strip()
+    if tipo_licenca not in TIPOS_LICENCA_CSAGENTE:
+        opcoes = "' ou '".join(TIPOS_LICENCA_CSAGENTE)
+        raise ValueError(f"Selecione o tipo de licença do CSAgente: '{opcoes}'.")
+    return tipo_licenca
+
+
+def _validar_usuarios(usuarios: Any) -> List[str]:
+    """Valida a lista de usuários da licença do CSAgente.
+
+    Aceita lista ou string separada por vírgula. Exige ao menos um usuário,
+    sem repetidos, cada um com no máximo MAX_USUARIO_CSAGENTE caracteres. A
+    vírgula não é permitida dentro do nome: é o separador no banco.
+    """
+    if isinstance(usuarios, str):
+        usuarios = usuarios.split(',')
+    usuarios = [str(u).strip() for u in (usuarios or []) if str(u).strip()]
+    if not usuarios:
+        raise ValueError("É obrigatório informar pelo menos um usuário.")
+    vistos = set()
+    for u in usuarios:
+        if ',' in u:
+            raise ValueError(f"O nome do usuário não pode conter vírgula: '{u}'.")
+        if len(u) > MAX_USUARIO_CSAGENTE:
+            raise ValueError(
+                f"O nome do usuário deve ter no máximo {MAX_USUARIO_CSAGENTE} caracteres: '{u}'."
+            )
+        if u.casefold() in vistos:
+            raise ValueError(f"Usuário repetido: '{u}'.")
+        vistos.add(u.casefold())
+    return usuarios
+
+
+def gerar_licenca_csagente(
+    cnpjs: List[str],
+    usuarios: Any,
+    validade: str,
+    nomes: Any,
+    sql_servidor: str,
+    sql_banco: str,
+    tipo_licenca: str,
+) -> str:
+    """Gera o token assinado da licença do app CSAgente.
+
+    Mesmas regras de CNPJs, nomes, servidor/banco SQL e validade de
+    `gerar_licenca`; no lugar dos IDs de celular vai a lista de `usuarios`.
+    O payload leva `aplicativo = "CSAgente"`, `tipo_licenca` (um de
+    TIPOS_LICENCA_CSAGENTE) e `usuarios`, todos cobertos pela assinatura.
+    """
+    if not cnpjs:
+        raise ValueError("É obrigatório informar pelo menos um CNPJ.")
+    nomes, nome_cliente = _validar_nomes(cnpjs, nomes)
+    usuarios = _validar_usuarios(usuarios)
+    sql_servidor, sql_banco = _validar_sql(sql_servidor, sql_banco)
+    tipo_licenca = _validar_tipo_licenca_csagente(tipo_licenca)
+    _validar_validade(validade)
+
+    payload = {
+        "aplicativo": APLICATIVO_CSAGENTE,
+        "tipo_licenca": tipo_licenca,
+        "cnpjs": cnpjs,
+        "nomes": nomes,
+        "usuarios": usuarios,
+        "validade": validade,
+        "nome_cliente": nome_cliente,
+        "sql_servidor": sql_servidor,
+        "sql_banco": sql_banco,
+        "gerado_em": datetime.now().astimezone().replace(microsecond=0).isoformat(),
+    }
+    return _assinar_payload(payload)
+
+
+def nome_arquivo_licenca_csagente(nomes: List[str], tipo_licenca: str) -> str:
+    """Nome padrão do .key: Licenca_CSAgente_<cliente>_<tipo>.key, só com caracteres seguros.
+
+    <cliente> é a primeira empresa da licença; a '/' do tipo vira '-'
+    (ex.: Licenca_CSAgente_EMPRESA_A_Anthropic-OpenAI-Google.key).
+    """
+    def _safe(txt: str) -> str:
+        txt = str(txt or '').replace('/', '-')
+        return ''.join(ch for ch in txt if (ch.isalnum() or ch in (' ', '_', '-'))).strip().replace(' ', '_')
+
+    partes = [p for p in (_safe(nomes[0] if nomes else ''), _safe(tipo_licenca)) if p]
+    return f"Licenca_CSAgente_{'_'.join(partes) or 'cliente'}.key"
+
+
+def serializar_licenca_csagente(
+    token: str,
+    payload_meta: Dict[str, Any],
+    qtde_cnpjs: Optional[int] = None,
+    qtde_usuarios: Optional[int] = None,
+) -> str:
+    """Retorna o conteúdo JSON do arquivo .key da licença do CSAgente.
+
+    `qtde_cnpjs`/`qtde_usuarios` vão só no envelope (uso interno/visual,
+    fora do token assinado), como `qtde_devices` no CSColetor.
+    """
+    cnpjs = payload_meta.get("cnpjs") or []
+    usuarios = payload_meta.get("usuarios") or []
+    out = {
+        "aplicativo": APLICATIVO_CSAGENTE,
+        "tipo_licenca": payload_meta.get("tipo_licenca") or "",
+        "cnpjs": cnpjs,
+        "nomes": resolver_nomes(
+            cnpjs, payload_meta.get("nomes"), payload_meta.get("nome_cliente") or ""
+        ),
+        "usuarios": usuarios,
+        "token": token,
+        "validade": payload_meta.get("validade"),
+        "nome_cliente": payload_meta.get("nome_cliente") or "",
+        "sql_servidor": payload_meta.get("sql_servidor") or "",
+        "sql_banco": payload_meta.get("sql_banco") or "",
+        "qtde_cnpjs": qtde_cnpjs if qtde_cnpjs is not None else len(cnpjs),
+        "qtde_usuarios": qtde_usuarios if qtde_usuarios is not None else len(usuarios),
+    }
+    return json.dumps(out, ensure_ascii=False, indent=2)
+
+
+def salvar_licenca_csagente(
+    token: str,
+    caminho: str,
+    payload_meta: Dict[str, Any],
+    qtde_cnpjs: Optional[int] = None,
+    qtde_usuarios: Optional[int] = None,
+) -> str:
+    """Grava o .key da licença do CSAgente (UTF-8) e retorna o conteúdo gravado."""
+    conteudo = serializar_licenca_csagente(
+        token, payload_meta, qtde_cnpjs=qtde_cnpjs, qtde_usuarios=qtde_usuarios
+    )
+    with open(caminho, "w", encoding="utf-8") as f:
+        f.write(conteudo)
+    return conteudo
 
 
 def verificar_licenca(token: str, validar_validade: bool = True) -> Dict[str, Any]:
@@ -511,6 +682,8 @@ def _parse_licenca_conteudo(conteudo: str) -> Tuple[Dict[str, Any], str]:
                 api_db_raw = doc.get('api_database_url', '')
                 
                 payload = {
+                    # 'CSAgente' nas licenças do CSAgente; vazio nas do CSColetor
+                    'aplicativo': doc.get('aplicativo', ''),
                     'cnpjs': cnpjs,
                     'nomes': resolver_nomes(cnpjs, doc.get('nomes'), doc.get('nome_cliente', '')),
                     'ids_celular': ids,
@@ -525,8 +698,15 @@ def _parse_licenca_conteudo(conteudo: str) -> Tuple[Dict[str, Any], str]:
                     # Uso interno/visual — ausente em licenças antigas: cai para a contagem real
                     'qtde_cnpjs': doc.get('qtde_cnpjs') if doc.get('qtde_cnpjs') is not None else len(cnpjs),
                     'qtde_devices': doc.get('qtde_devices') if doc.get('qtde_devices') is not None else len(ids),
-                    'tipo_licenca': doc.get('tipo_licenca') or 'Lite',
+                    # 'Lite' é o padrão só do CSColetor; no CSAgente o tipo vem do .key/token
+                    'tipo_licenca': doc.get('tipo_licenca') or ('' if doc.get('aplicativo') else 'Lite'),
                 }
+                if doc.get('aplicativo'):
+                    usuarios = doc.get('usuarios') or []
+                    payload['usuarios'] = usuarios
+                    payload['qtde_usuarios'] = (
+                        doc.get('qtde_usuarios') if doc.get('qtde_usuarios') is not None else len(usuarios)
+                    )
         except Exception:
             token = None
 
@@ -553,7 +733,7 @@ def _parse_licenca_conteudo(conteudo: str) -> Tuple[Dict[str, Any], str]:
                     padding = '=' * (-len(parte_payload) % 4)
                     raw_payload = _b64.urlsafe_b64decode((parte_payload + padding).encode('ascii'))
                     doc_token = json.loads(raw_payload.decode('utf-8'))
-                    for k in ('nome_cliente', 'nomes', 'sql_servidor', 'sql_banco', 'validade', 'cnpjs', 'ids_celular'):
+                    for k in ('aplicativo', 'tipo_licenca', 'usuarios', 'nome_cliente', 'nomes', 'sql_servidor', 'sql_banco', 'validade', 'cnpjs', 'ids_celular'):
                         if not payload.get(k) and doc_token.get(k):
                             payload[k] = doc_token[k]
                 except Exception:
@@ -607,13 +787,13 @@ def _get_db_dsn_from_env() -> Optional[str]:
     return None
 
 
-def _exec_db_statements(statements):
-    """Executa uma lista de (query, params) no banco Postgres (Neon).
+def _exec_db_statements(statements, dsn: Optional[str] = None):
+    """Executa uma lista de (query, params) no banco Postgres (Neon), numa única transação.
 
     Tenta usar `psycopg2` ou `psycopg` (v3). Lança erro explicativo se nenhum estiver instalado
-    ou se variáveis de conexão estiverem ausentes.
+    ou se variáveis de conexão estiverem ausentes. Sem `dsn`, usa o banco do CSColetor.
     """
-    dsn = _get_db_dsn_from_env()
+    dsn = dsn or _get_db_dsn_from_env()
     if not dsn:
         raise RuntimeError('Credenciais do banco não encontradas nas variáveis de ambiente (DATABASE_URL ou NEON_*).')
 
@@ -658,15 +838,15 @@ def _exec_db_statements(statements):
                 pass
 
 
-def _fetch_all(query: str) -> Tuple[List[str], List[tuple]]:
+def _fetch_all(query: str, dsn: Optional[str] = None) -> Tuple[List[str], List[tuple]]:
     """Executa uma consulta somente leitura e retorna (colunas, linhas).
 
     Usado pelo painel administrativo (leitura). Colunas são obtidas
     dinamicamente via `cursor.description`, então funcionam mesmo para
     tabelas cujo schema completo não está documentado neste repositório
-    (ex.: `activation_tokens`).
+    (ex.: `activation_tokens`). Sem `dsn`, usa o banco do CSColetor.
     """
-    dsn = _get_db_dsn_from_env()
+    dsn = dsn or _get_db_dsn_from_env()
     if not dsn:
         raise RuntimeError('Credenciais do banco não encontradas nas variáveis de ambiente (DATABASE_URL ou NEON_*).')
 
@@ -704,6 +884,76 @@ def listar_activation_tokens() -> Tuple[List[str], List[tuple]]:
     Retorna (colunas, linhas) para popular o painel administrativo.
     """
     return _fetch_all("SELECT * FROM activation_tokens ORDER BY criado_em DESC;")
+
+
+def _get_csagente_dsn() -> str:
+    """Connection string do banco CSAgente. Lança RuntimeError se não configurada."""
+    dsn = get_csagente_database_url() if get_csagente_database_url else os.environ.get('CSAGENTE_DATABASE_URL', '')
+    if not dsn:
+        raise RuntimeError(
+            'URL do banco CSAgente não configurada. Informe em "Config API" '
+            '(campo "URL do banco CSAgente") ou na variável de ambiente CSAGENTE_DATABASE_URL.'
+        )
+    return dsn
+
+
+def listar_clientes_csagente() -> Tuple[List[str], List[tuple]]:
+    """Lista as licenças do CSAgente (tabela `clientes` do banco CSAgente), somente leitura."""
+    return _fetch_all(
+        "SELECT * FROM clientes ORDER BY dataalteracao DESC NULLS LAST;",
+        dsn=_get_csagente_dsn(),
+    )
+
+
+def registrar_licenca_csagente(
+    cnpjs_str: str,
+    token: str,
+    validade: str = '',
+    ativa: bool = True,
+    nome_cliente: str = '',
+    sql_servidor: str = '',
+    sql_banco: str = '',
+    *,
+    tipo_licenca: str,
+    usuarios_str: str,
+    qtde_usuarios: Optional[int] = None,
+    chave_anterior: Optional[Tuple[str, str]] = None,
+) -> Any:
+    """Insere/atualiza a licença do CSAgente na tabela `clientes` do banco CSAgente.
+
+    A chave do registro é (cnpj, tipo_licenca): o mesmo cliente pode ter uma
+    licença de cada tipo. `usuarios_str` são os usuários separados por vírgula.
+
+    `chave_anterior` = (cnpj, tipo_licenca) do registro que esta licença
+    substitui (licença carregada cuja chave mudou). Ele é apagado na MESMA
+    transação da gravação: se a gravação falhar, o antigo não se perde.
+    """
+    if not cnpjs_str:
+        return
+    tipo_licenca = _validar_tipo_licenca_csagente(tipo_licenca)
+    if qtde_usuarios is None:
+        qtde_usuarios = len([u for u in usuarios_str.split(',') if u.strip()])
+    dsn = _get_csagente_dsn()
+
+    statements = []
+    if chave_anterior and tuple(chave_anterior) != (cnpjs_str, tipo_licenca):
+        statements.append((
+            "DELETE FROM clientes WHERE cnpj = %s AND tipo_licenca = %s;",
+            tuple(chave_anterior),
+        ))
+    statements.append((
+        "INSERT INTO clientes (cnpj, tipo_licenca, token, nome_cliente, usuarios, qtde_usuarios, validade, ativo, "
+        "sql_servidor, sql_banco, reginclusao, dataalteracao) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), now()) "
+        "ON CONFLICT (cnpj, tipo_licenca) DO UPDATE SET token = EXCLUDED.token, nome_cliente = EXCLUDED.nome_cliente, "
+        "usuarios = EXCLUDED.usuarios, qtde_usuarios = EXCLUDED.qtde_usuarios, "
+        "validade = EXCLUDED.validade, ativo = EXCLUDED.ativo, sql_servidor = EXCLUDED.sql_servidor, "
+        "sql_banco = EXCLUDED.sql_banco, dataalteracao = now();",
+        # validade vazia -> NULL (coluna DATE)
+        (cnpjs_str, tipo_licenca, token, nome_cliente, usuarios_str, qtde_usuarios,
+         validade or None, ativa, sql_servidor, sql_banco),
+    ))
+    return _exec_db_statements(statements, dsn=dsn)
 
 
 def registrar_tokens_por_cnpjs(cnpjs: List[str], token: str, arq_licenca: Optional[str] = None) -> Any:

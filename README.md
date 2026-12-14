@@ -146,6 +146,26 @@ psql 'postgresql://USUARIO:SENHA@HOST/DB?sslmode=require&channel_binding=require
 
 Após aplicar, verifique as colunas e a existência da trigger conforme descrito no README.
 
+Licença do CSAgente (banco CSAgente)
+------------------------------------
+
+A aba **Licença CSAgente** gera a licença do app CSAgente por CNPJ e lista de usuários, sem ID
+de aparelho e sem campos de API. O tipo é `Anthropic/OpenAI/Google` ou `CEOsoftware`, e o mesmo
+cliente pode ter uma licença de cada tipo. O token usa a mesma `MASTER_KEY` e leva
+`aplicativo = "CSAgente"`, `tipo_licenca` e `usuarios` no payload assinado. O `.key` padrão é
+`Licenca_CSAgente_<empresa>_<tipo>.key`.
+
+O registro vai para a tabela `clientes` do banco **CSAgente** (separado do banco do CSColetor),
+com chave `(cnpj, tipo_licenca)`:
+
+1. Rode `migration_csagente_v1.sql` e depois `migration_csagente_v2.sql`, conectado ao banco CSAgente.
+2. Informe a connection string em **Config API** → "URL do banco CSAgente"
+   (grava `csagente_database_url` no `cslicenca_config.json`) ou na variável de ambiente
+   `CSAGENTE_DATABASE_URL`, que tem prioridade.
+
+Os registros aparecem em **Painel de Licenças** → "Clientes CSAgente"; duplo clique carrega
+a licença na aba. Formato do `.key` e validação no app: [docs_integracao/WORKSPACE_CSAGENTE.md](docs_integracao/WORKSPACE_CSAGENTE.md).
+
 5. Execute o script:
 
 ```powershell
