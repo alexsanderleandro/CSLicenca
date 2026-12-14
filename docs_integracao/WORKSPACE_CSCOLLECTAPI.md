@@ -1,4 +1,4 @@
-# CSCollectAPI — Ajustes de Licença (arq_licenca)
+# CSAPI — Ajustes de Licença (arq_licenca)
 
 ## Objetivo
 Disponibilizar o arquivo de licença armazenado em `clientes.arq_licenca` para download remoto (APK e CSCollectManager), mantendo as validações já existentes (`cnpj`, `device_id`, `ativo`, `validade`).
