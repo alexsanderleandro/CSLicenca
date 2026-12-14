@@ -159,7 +159,7 @@ O registro vai para a tabela `clientes` do banco **CSAgente** (separado do banco
 com chave `(cnpj, tipo_licenca)`:
 
 1. Rode `migration_csagente_v1.sql` e depois `migration_csagente_v2.sql`, conectado ao banco CSAgente.
-2. Informe a connection string em **Config API** → "URL do banco CSAgente"
+2. Informe a connection string na aba **Administrativo** → **Config API** → "URL do banco CSAgente"
    (grava `csagente_database_url` no `cslicenca_config.json`) ou na variável de ambiente
    `CSAGENTE_DATABASE_URL`, que tem prioridade.
 

@@ -124,10 +124,59 @@ class LicencaWindow(QMainWindow):
     def _setup_layout(self) -> None:
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
-        self.tabs.addTab(self._setup_licenca_tab(), 'Gerenciar Licença')
+        self.tabs.addTab(self._setup_licenca_tab(), 'Licença CSColetor')
         self.csagente_tab = self._setup_csagente_tab()
         self.tabs.addTab(self.csagente_tab, 'Licença CSAgente')
         self.tabs.addTab(self._setup_painel_tab(), 'Painel de Licenças')
+        self.tabs.addTab(self._setup_admin_tab(), 'Administrativo')
+
+    def _setup_admin_tab(self) -> QWidget:
+        """Aba com os itens administrativos (configuração da API e dos bancos)."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
+
+        layout.addWidget(self._section_caption('Configuração'))
+        row = QHBoxLayout()
+        btn_config_db = QPushButton(' Config API')
+        btn_config_db.setObjectName('admin')
+        btn_config_db.setIcon(_make_icon('gear', LightTheme.ADMIN))
+        btn_config_db.setToolTip('URL e token da API, URL do banco do coletor e do banco CSAgente')
+        btn_config_db.clicked.connect(self.configure_api)
+        row.addWidget(btn_config_db)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        # Situação atual (sem exibir valores: só se cada item está preenchido)
+        self.admin_status_form = QFormLayout()
+        self.admin_status_labels = {}
+        for chave, titulo in (
+            ('api_url', 'URL da API:'),
+            ('api_token', 'Token de autorização:'),
+            ('database_url', 'URL do banco (CSColetor):'),
+            ('csagente_database_url', 'URL do banco CSAgente:'),
+        ):
+            lbl = QLabel()
+            self.admin_status_labels[chave] = lbl
+            self.admin_status_form.addRow(titulo, lbl)
+        self.admin_config_path_label = QLabel()
+        self.admin_config_path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.admin_status_form.addRow('Arquivo de configuração:', self.admin_config_path_label)
+        layout.addLayout(self.admin_status_form)
+        layout.addStretch(1)
+
+        self._atualizar_status_admin()
+        return tab
+
+    def _atualizar_status_admin(self) -> None:
+        """Mostra se cada item da configuração está preenchido (nunca o valor)."""
+        if not hasattr(self, 'admin_status_labels'):
+            return
+        atual = get_api_config() if get_api_config else {}
+        for chave, lbl in self.admin_status_labels.items():
+            lbl.setText('Configurado' if (atual.get(chave) or '').strip() else 'Não configurado')
+        self.admin_config_path_label.setText(get_config_path() if get_api_config else '-')
 
     def _setup_licenca_tab(self) -> QWidget:
         central = QWidget()
@@ -479,12 +528,6 @@ class LicencaWindow(QMainWindow):
         admin_group = QVBoxLayout()
         admin_group.addWidget(self._section_caption('Administrativo'))
         admin_row = QHBoxLayout()
-        btn_config_db = QPushButton(' Config API')
-        btn_config_db.setObjectName('admin')
-        btn_config_db.setIcon(_make_icon('gear', LightTheme.ADMIN))
-        btn_config_db.clicked.connect(self.configure_api)
-        admin_row.addWidget(btn_config_db)
-
         btn_gen_token = QPushButton(' Gerar token')
         btn_gen_token.setObjectName('admin')
         btn_gen_token.setIcon(_make_icon('key', LightTheme.ADMIN))
@@ -561,6 +604,7 @@ class LicencaWindow(QMainWindow):
                 save_api_config(api_url, api_token, db_url,
                                 csagente_database_url=csagente_db_url_edit.text().strip())
                 QMessageBox.information(self, 'Sucesso', f'Configurações salvas em:\n{get_config_path()}')
+                self._atualizar_status_admin()
                 self._reload_clientes_csagente_table(avisar=False)
 
     def load_license(self) -> None:
@@ -589,7 +633,7 @@ class LicencaWindow(QMainWindow):
         QMessageBox.information(self, 'OK', 'Licença carregada com sucesso.')
 
     def _popular_campos_de_payload(self, payload: dict) -> None:
-        """Preenche os campos da aba 'Gerenciar Licença' a partir de um payload já obtido.
+        """Preenche os campos da aba 'Licença CSColetor' a partir de um payload já obtido.
 
         Compartilhado por `load_license` (arquivo `.key`) e por
         `_carregar_cliente_do_painel` (registro do banco, via `arq_licenca`).
@@ -709,7 +753,7 @@ class LicencaWindow(QMainWindow):
             if not api_token:
                 QMessageBox.warning(
                     self, 'Atenção',
-                    'Token de autorização não configurado.\nClique em "Config API" para configurar.'
+                    'Token de autorização não configurado.\nConfigure na aba "Administrativo" > "Config API".'
                 )
                 return
 
@@ -1068,7 +1112,7 @@ class LicencaWindow(QMainWindow):
         if payload.get('aplicativo') != APLICATIVO_CSAGENTE:
             QMessageBox.warning(
                 self, 'Não é licença do CSAgente',
-                'Este arquivo não é uma licença do CSAgente.\nAbra-o na aba "Gerenciar Licença".'
+                'Este arquivo não é uma licença do CSAgente.\nAbra-o na aba "Licença CSColetor".'
             )
             return
 

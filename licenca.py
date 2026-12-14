@@ -891,7 +891,7 @@ def _get_csagente_dsn() -> str:
     dsn = get_csagente_database_url() if get_csagente_database_url else os.environ.get('CSAGENTE_DATABASE_URL', '')
     if not dsn:
         raise RuntimeError(
-            'URL do banco CSAgente não configurada. Informe em "Config API" '
+            'URL do banco CSAgente não configurada. Informe na aba "Administrativo" > "Config API" '
             '(campo "URL do banco CSAgente") ou na variável de ambiente CSAGENTE_DATABASE_URL.'
         )
     return dsn
