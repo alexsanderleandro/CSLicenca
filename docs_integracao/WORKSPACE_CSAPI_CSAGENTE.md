@@ -14,6 +14,7 @@ uma licença desativada deixa de valer na hora.
 ## Pré-requisitos
 1. Banco CSAgente com a tabela `clientes` criada pelas migrations do CSLicenca
    (`migration_csagente_v1.sql` e `migration_csagente_v2.sql`). Elas já foram aplicadas.
+   A `migration_csagente_v3.sql` (tokens anteriores, ver "Token anterior") é opcional para a rota.
 2. No Render, adicionar a variável de ambiente `CSAGENTE_DATABASE_URL` com a connection string
    do banco CSAgente (a URL termina em `/CSAgente?sslmode=require`).
 3. A connection string fica só no servidor. O CSAgente nunca acessa o Neon direto.
@@ -79,7 +80,34 @@ Os quatro campos são obrigatórios. Tratamento de cada um:
 
 - `nome_cliente` é o nome da empresa do CNPJ informado (mesma posição na lista).
 - `validade` é `null` quando a licença não tem validade.
-- Não devolver a lista completa de usuários nem dados de outros CNPJs do registro.
+- Não devolver a lista completa de usuários nem dados de outros CNPJs do registro. Única exceção:
+  o campo `licenca_atualizada`, abaixo.
+
+#### Token anterior: `licenca_atualizada`
+Cada gravação no CSLicenca gera um token novo, e o `.key` que está no cliente deixa de conferir.
+Para o cliente não ficar parado até alguém copiar o `.key` novo, a rota aceita um token **anterior**
+da mesma licença:
+
+1. Os tokens substituídos ficam na tabela `clientes_tokens_anteriores`, preenchida por um trigger
+   da tabela `clientes` (`migration_csagente_v3.sql` do CSLicenca) a cada UPDATE que troca o token
+   e a cada DELETE.
+2. Quando nenhuma linha da consulta tem o token enviado, a rota procura o token nessa tabela,
+   substituído há no máximo **180 dias** (`DIAS_TOKEN_ANTERIOR`). Se achar, vale a licença atual
+   (das linhas da consulta) que tem ao menos um CNPJ em comum com a licença daquele token.
+3. As verificações seguintes (ativo, validade, usuário) são feitas na licença **atual**. Desativar,
+   vencer, tirar o usuário ou tirar o CNPJ continuam recusando na hora.
+4. A resposta 200 ganha o token atual, para o cliente regravar o `.key`:
+
+```json
+{ "ok": true, "...": "...", "licenca_atualizada": { "token": "<token atual>" } }
+```
+
+- Só o token é devolvido: ele já traz, assinados, os dados da licença (CNPJs, nomes, usuários,
+  validade). Quem recebe já tinha esses dados no `.key` anterior da mesma licença.
+- Sem a tabela (migration v3 não aplicada), a rota funciona como antes, sem a troca.
+- Gerar a licença de novo **não revoga mais** o `.key` antigo durante 180 dias. Para revogar na
+  hora, desative a licença, mude a validade ou tire o usuário/CNPJ. Para invalidar só os tokens
+  antigos: `DELETE FROM clientes_tokens_anteriores WHERE cnpj LIKE '%<cnpj>%';`.
 
 ### Saídas de erro
 Todas no formato `{"ok": false, "motivo": "<código>", "mensagem": "<texto>"}`.
@@ -88,7 +116,7 @@ Todas no formato `{"ok": false, "motivo": "<código>", "mensagem": "<texto>"}`.
 | --- | --- | --- |
 | 400 | parametro_invalido | Campo ausente, CNPJ sem dígitos ou tipo fora dos dois valores |
 | 404 | licenca_nao_encontrada | Nenhum registro com esse CNPJ e esse tipo |
-| 403 | token_invalido | Existe registro com esse CNPJ e tipo, mas o token é diferente (licença gerada de novo) |
+| 403 | token_invalido | Existe registro com esse CNPJ e tipo, mas o token é diferente e não é um token anterior da mesma licença (substituído há até 180 dias) |
 | 403 | licenca_desativada | `ativo = false` |
 | 403 | licenca_expirada | `validade` anterior à data de hoje |
 | 403 | usuario_nao_autorizado | Usuário fora da lista `usuarios` |
@@ -109,7 +137,8 @@ SELECT cnpj, tipo_licenca, token, nome_cliente, usuarios, validade, ativo,
 
 O mesmo CNPJ pode aparecer em mais de um registro do mesmo tipo, em grupos de CNPJs
 diferentes. Por isso a consulta pode voltar mais de uma linha. O registro válido é o que tem o
-mesmo token. Se houver linhas mas nenhuma com o token, a resposta é `token_invalido`.
+mesmo token. Se houver linhas mas nenhuma com o token, a rota procura o token em
+`clientes_tokens_anteriores` (ver "Token anterior"); sem ele, a resposta é `token_invalido`.
 
 ---
 
@@ -232,7 +261,8 @@ Preparar no banco CSAgente uma licença gerada pelo CSLicenca, por exemplo com C
 
 1. CNPJ `222`, tipo certo, usuário `ana`, token certo → 200, `nome_cliente` da segunda empresa.
 2. Tipo `CEOsoftware` para o mesmo CNPJ (sem licença desse tipo) → 404 `licenca_nao_encontrada`.
-3. Gerar a licença de novo no CSLicenca e testar com o token antigo → 403 `token_invalido`.
+3. Gerar a licença de novo no CSLicenca e testar com o token antigo → 200 com `licenca_atualizada`
+   (com a migration v3); apagar o token em `clientes_tokens_anteriores` e repetir → 403 `token_invalido`.
 4. Desmarcar "Ativa" e salvar no CSLicenca → 403 `licenca_desativada`.
 5. Validade no passado → 403 `licenca_expirada`.
 6. Usuário `Carla` → 403 `usuario_nao_autorizado`.

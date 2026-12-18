@@ -158,7 +158,11 @@ cliente pode ter uma licença de cada tipo. O token usa a mesma `MASTER_KEY` e l
 O registro vai para a tabela `clientes` do banco **CSAgente** (separado do banco do CSColetor),
 com chave `(cnpj, tipo_licenca)`:
 
-1. Rode `migration_csagente_v1.sql` e depois `migration_csagente_v2.sql`, conectado ao banco CSAgente.
+1. Rode `migration_csagente_v1.sql`, `migration_csagente_v2.sql` e `migration_csagente_v3.sql`, nessa
+   ordem, conectado ao banco CSAgente. A v3 guarda os tokens substituídos: quando a licença é gravada
+   de novo, o `.key` antigo do cliente continua aceito por até 180 dias e o mcp-sql troca-o sozinho
+   pelo novo. Por isso, gerar de novo não revoga mais o `.key`: para bloquear, desative a licença,
+   mude a validade ou tire o usuário/CNPJ.
 2. Informe a connection string na aba **Administrativo** → **Config API** → "URL do banco CSAgente"
    (grava `csagente_database_url` no `cslicenca_config.json`) ou na variável de ambiente
    `CSAGENTE_DATABASE_URL`, que tem prioridade.
