@@ -926,7 +926,10 @@ def registrar_licenca_csagente(
 
     `chave_anterior` = (cnpj, tipo_licenca) do registro que esta licença
     substitui (licença carregada cuja chave mudou). Ele é apagado na MESMA
-    transação da gravação: se a gravação falhar, o antigo não se perde.
+    transação da gravação: se a gravação falhar, o antigo não se perde. Os tokens
+    anteriores do registro apagado passam a apontar para o novo (chave_atual,
+    migration_csagente_v4.sql): é por ela que a CSAPI troca o token do .key do
+    cliente pelo atual DESTA licença, e não pelo de outra com um CNPJ em comum.
     """
     if not cnpjs_str:
         return
@@ -936,7 +939,8 @@ def registrar_licenca_csagente(
     dsn = _get_csagente_dsn()
 
     statements = []
-    if chave_anterior and tuple(chave_anterior) != (cnpjs_str, tipo_licenca):
+    mudou_chave = bool(chave_anterior) and tuple(chave_anterior) != (cnpjs_str, tipo_licenca)
+    if mudou_chave:
         statements.append((
             "DELETE FROM clientes WHERE cnpj = %s AND tipo_licenca = %s;",
             tuple(chave_anterior),
@@ -953,6 +957,14 @@ def registrar_licenca_csagente(
         (cnpjs_str, tipo_licenca, token, nome_cliente, usuarios_str, qtde_usuarios,
          validade or None, ativa, sql_servidor, sql_banco),
     ))
+    if mudou_chave and chave_anterior[1] == tipo_licenca:
+        # Depois do DELETE (o trigger guardou o token com a chave antiga): os tokens da chave
+        # antiga passam para a nova. Com o tipo trocado, os tokens antigos não são trocados.
+        statements.append((
+            "UPDATE clientes_tokens_anteriores SET chave_atual = %s "
+            "WHERE tipo_licenca = %s AND chave_atual = %s;",
+            (cnpjs_str, tipo_licenca, chave_anterior[0]),
+        ))
     return _exec_db_statements(statements, dsn=dsn)
 
 
