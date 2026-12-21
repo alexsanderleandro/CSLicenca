@@ -62,6 +62,12 @@ class LightTheme:
         selection-background-color: #33518a;
         selection-color: #ffffff;
     }
+    /* No estilo windows11 os botões ▲▼ ficam lado a lado, mas o stylesheet
+       reserva espaço para um só: sem isto o campo de texto cobre o ▲ e o
+       clique nele não chega ao botão. */
+    QDateEdit, QSpinBox {
+        padding-right: 36px;
+    }
     QLineEdit:hover, QDateEdit:hover, QSpinBox:hover {
         border-color: #c7c2b3;
     }
