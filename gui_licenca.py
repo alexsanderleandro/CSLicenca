@@ -124,10 +124,15 @@ class LicencaWindow(QMainWindow):
     def _setup_layout(self) -> None:
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
-        self.tabs.addTab(self._setup_licenca_tab(), 'Licença CSColetor')
+        # Cada módulo tem sua aba de licença seguida do seu painel
+        self.coletor_tab = self._setup_licenca_tab()
+        self.tabs.addTab(self.coletor_tab, 'Licença CSColetor')
+        self.painel_coletor_tab = self._setup_painel_coletor_tab()
+        self.tabs.addTab(self.painel_coletor_tab, 'Painel CSColetor')
         self.csagente_tab = self._setup_csagente_tab()
         self.tabs.addTab(self.csagente_tab, 'Licença CSAgente')
-        self.tabs.addTab(self._setup_painel_tab(), 'Painel de Licenças')
+        self.painel_csagente_tab = self._build_clientes_csagente_subtab()
+        self.tabs.addTab(self.painel_csagente_tab, 'Painel CSAgente')
         self.tabs.addTab(self._setup_admin_tab(), 'Administrativo')
 
     def _setup_admin_tab(self) -> QWidget:
@@ -1256,23 +1261,23 @@ class LicencaWindow(QMainWindow):
         nome = registro.get('nome_cliente') or ''
         QMessageBox.information(self, 'OK', f'Licença CSAgente de "{nome}" carregada do banco com sucesso.')
 
-    def _setup_painel_tab(self) -> QWidget:
-        """Aba somente leitura com os dados já gravados no banco Neon.
+    def _setup_painel_coletor_tab(self) -> QWidget:
+        """Painel do CSColetor, somente leitura, com os dados do banco Neon do coletor.
 
-        Sub-abas separadas para `clientes` (licenças) e `activation_tokens`
-        (tokens avulsos), cada uma em uma tabela ordenável por coluna.
+        Sub-abas para `clientes` (licenças) e `activation_tokens` (tokens
+        avulsos), cada uma em uma tabela ordenável por coluna.
         """
         painel_page = QWidget()
         outer = QVBoxLayout(painel_page)
         self.painel_subtabs = QTabWidget()
         outer.addWidget(self.painel_subtabs)
 
-        self.painel_subtabs.addTab(self._build_clientes_subtab(), 'Clientes')
+        self.painel_subtabs.addTab(self._build_clientes_subtab(), 'Licenças')
         self.painel_subtabs.addTab(self._build_tokens_subtab(), 'Tokens de Ativação')
-        self.painel_subtabs.addTab(self._build_clientes_csagente_subtab(), 'Clientes CSAgente')
         return painel_page
 
     def _build_clientes_csagente_subtab(self) -> QWidget:
+        """Painel do CSAgente: licenças gravadas no banco CSAgente (somente leitura)."""
         page = QWidget()
         layout = QVBoxLayout(page)
 
@@ -1459,7 +1464,7 @@ class LicencaWindow(QMainWindow):
         # Não veio de um arquivo local — "Salvar licença" deve pedir um caminho novo.
         self.current_path = None
 
-        self.tabs.setCurrentIndex(0)
+        self.tabs.setCurrentWidget(self.coletor_tab)
         nome = payload.get('nome_cliente') or registro.get('nome_cliente') or ''
         QMessageBox.information(self, 'OK', f'Licença de "{nome}" carregada do banco com sucesso.')
 

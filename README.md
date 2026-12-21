@@ -167,7 +167,7 @@ com chave `(cnpj, tipo_licenca)`:
    (grava `csagente_database_url` no `cslicenca_config.json`) ou na variável de ambiente
    `CSAGENTE_DATABASE_URL`, que tem prioridade.
 
-Os registros aparecem em **Painel de Licenças** → "Clientes CSAgente"; duplo clique carrega
+Os registros aparecem na aba **Painel CSAgente**; duplo clique carrega
 a licença na aba. Formato do `.key` e validação no app: [docs_integracao/WORKSPACE_CSAGENTE.md](docs_integracao/WORKSPACE_CSAGENTE.md).
 
 5. Execute o script:
