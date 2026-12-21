@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 from typing import Optional, List, Dict, Any, Callable, Tuple
 # pyrefly: ignore [missing-import]
 from PySide6.QtWidgets import (
@@ -53,6 +54,7 @@ from licenca import (
     registrar_licenca_csagente,
     listar_clientes_csagente,
 )
+import perguntas_prontas
 try:
     from config import configure_database_interactive, get_database_config, get_config_path, load_config, get_api_config, save_api_config
 except ImportError:
@@ -133,6 +135,7 @@ class LicencaWindow(QMainWindow):
         self.tabs.addTab(self.csagente_tab, 'Licença CSAgente')
         self.painel_csagente_tab = self._build_clientes_csagente_subtab()
         self.tabs.addTab(self.painel_csagente_tab, 'Painel CSAgente')
+        self.tabs.addTab(self._setup_perguntas_tab(), 'Perguntas prontas')
         self.tabs.addTab(self._setup_admin_tab(), 'Administrativo')
 
     def _setup_admin_tab(self) -> QWidget:
@@ -1308,6 +1311,128 @@ class LicencaWindow(QMainWindow):
             return
         self.clientes_csagente_status.setText(f'{len(linhas)} licença(s)')
         self._populate_table(self.clientes_csagente_table, colunas, linhas)
+
+    # ------------------------------------------------------------------ perguntas prontas (mcp-sql)
+    def _setup_perguntas_tab(self) -> QWidget:
+        """Publicação das perguntas prontas do mcp-sql no banco CSAgente (tabela csagente_perguntas)."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
+
+        layout.addWidget(self._section_caption('Versão publicada'))
+        self.perguntas_status = QLabel('')
+        self.perguntas_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(self.perguntas_status)
+
+        row = QHBoxLayout()
+        btn_atualizar = QPushButton('Atualizar')
+        btn_atualizar.clicked.connect(lambda: self._reload_perguntas(avisar=True))
+        row.addWidget(btn_atualizar)
+        btn_publicar = QPushButton('Publicar arquivo...')
+        btn_publicar.setToolTip('Escolhe um perguntas.json, confere o formato e grava como versão nova')
+        btn_publicar.clicked.connect(self._publicar_perguntas)
+        row.addWidget(btn_publicar)
+        btn_baixar = QPushButton('Baixar versão publicada...')
+        btn_baixar.setToolTip('Salva a versão publicada num arquivo, para editar a partir dela')
+        btn_baixar.clicked.connect(self._baixar_perguntas)
+        row.addWidget(btn_baixar)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        nota = QLabel('Os clientes recebem a versão nova na próxima verificação da licença do mcp-sql (ao abrir o '
+                      'aplicativo de IA ou na virada do dia). Para voltar atrás, publique de novo o arquivo anterior.')
+        nota.setWordWrap(True)
+        layout.addWidget(nota)
+
+        self.perguntas_table = self._build_readonly_table()
+        layout.addWidget(self.perguntas_table)
+
+        self._perguntas_publicada = None
+        self._reload_perguntas(avisar=False)
+        return page
+
+    def _reload_perguntas(self, avisar: bool = True) -> None:
+        try:
+            pub = perguntas_prontas.ler_publicada()
+        except Exception as e:
+            self.perguntas_status.setText(f'⚠ {e}')
+            if avisar:
+                QMessageBox.critical(self, 'Erro', f'Falha ao consultar as perguntas publicadas: {e}')
+            return
+        self._perguntas_publicada = pub
+        if pub is None:
+            self.perguntas_status.setText('Nenhuma versão publicada.')
+            self._populate_table(self.perguntas_table, ['id', 'título', 'categoria', 'área'], [])
+            return
+        lista = [p for p in pub.dados.get('perguntas') or [] if isinstance(p, dict)]
+        self.perguntas_status.setText(f'Versão {pub.versao}, publicada em {pub.publicado_em}'
+                                      + (f' por {pub.publicado_por}' if pub.publicado_por else '')
+                                      + f': {len(lista)} pergunta(s).')
+        self._populate_table(self.perguntas_table, ['id', 'título', 'categoria', 'área'],
+                             [(p.get('id', ''), p.get('titulo', ''), p.get('categoria') or 'Geral', p.get('area', ''))
+                              for p in lista])
+
+    def _publicar_perguntas(self) -> None:
+        caminho, _ = QFileDialog.getOpenFileName(self, 'Publicar perguntas prontas', '', 'JSON (*.json)')
+        if not caminho:
+            return
+        try:
+            cat, dados = perguntas_prontas.ler_arquivo(caminho)
+        except (OSError, perguntas_prontas.PerguntasInvalidas) as e:
+            QMessageBox.critical(self, 'Arquivo recusado', f'O arquivo não foi publicado.\n\n{e}')
+            return
+        try:
+            pub = perguntas_prontas.ler_publicada()
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao consultar as perguntas publicadas: {e}')
+            return
+        novas, alteradas, removidas = perguntas_prontas.comparar(cat, pub.dados if pub else None)
+        if pub and not (novas or alteradas or removidas):
+            QMessageBox.information(self, 'Perguntas prontas', f'O arquivo é igual à versão {pub.versao} publicada.')
+            return
+
+        def _ids(lista):
+            return ', '.join(lista[:8]) + (f' e mais {len(lista) - 8}' if len(lista) > 8 else '') if lista else '—'
+
+        proxima = (pub.versao if pub else 0) + 1
+        resposta = QMessageBox.question(
+            self, 'Publicar perguntas prontas',
+            f'Publicar como versão {proxima}, com {len(cat.perguntas)} pergunta(s)?\n\n'
+            f'Novas ({len(novas)}): {_ids(novas)}\nAlteradas ({len(alteradas)}): {_ids(alteradas)}\n'
+            f'Removidas ({len(removidas)}): {_ids(removidas)}\n\n'
+            'Os clientes recebem a versão nova na próxima verificação da licença do mcp-sql.')
+        if resposta != QMessageBox.Yes:
+            return
+        try:
+            versao = perguntas_prontas.publicar(dados)
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao publicar: {e}')
+            return
+        QMessageBox.information(self, 'Perguntas prontas', f'Versão {versao} publicada.')
+        self._reload_perguntas(avisar=False)
+
+    def _baixar_perguntas(self) -> None:
+        try:
+            pub = perguntas_prontas.ler_publicada()
+        except Exception as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao consultar as perguntas publicadas: {e}')
+            return
+        if pub is None:
+            QMessageBox.information(self, 'Perguntas prontas', 'Nenhuma versão publicada.')
+            return
+        caminho, _ = QFileDialog.getSaveFileName(self, 'Salvar perguntas prontas', f'perguntas_v{pub.versao}.json',
+                                                 'JSON (*.json)')
+        if not caminho:
+            return
+        dados = {'versao': pub.versao, **{k: v for k, v in pub.dados.items() if k != 'versao'}}
+        try:
+            with open(caminho, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(json.dumps(dados, ensure_ascii=False, indent=2) + '\n')
+        except OSError as e:
+            QMessageBox.critical(self, 'Erro', f'Falha ao salvar: {e}')
+            return
+        QMessageBox.information(self, 'Perguntas prontas', f'Versão {pub.versao} salva em {caminho}')
 
     def _build_readonly_table(self) -> QTableWidget:
         table = QTableWidget()
