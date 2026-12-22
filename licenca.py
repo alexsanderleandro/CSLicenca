@@ -905,6 +905,24 @@ def listar_clientes_csagente() -> Tuple[List[str], List[tuple]]:
     )
 
 
+def listar_acessos_csagente() -> Tuple[List[str], List[tuple]]:
+    """Acessos do mcp-sql (tabela `csagente_acessos`, migration_csagente_v6.sql): versão instalada e último uso de
+    cada usuário em cada CNPJ, do mais recente para o mais antigo. Somente leitura."""
+    return _fetch_all(
+        "SELECT coalesce(c.nome_cliente, '') AS \"Cliente\", a.cnpj AS \"CNPJ\", a.usuario AS \"Usuário\", "
+        "a.programa_versao AS \"Versão\", "
+        "to_char(a.ultimo_acesso AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI') AS \"Último uso\", "
+        "((now() AT TIME ZONE 'America/Sao_Paulo')::date - (a.ultimo_acesso AT TIME ZONE 'America/Sao_Paulo')::date) "
+        "AS \"Dias sem uso\", "
+        "to_char(a.primeiro_acesso AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS \"Primeiro uso\", "
+        "a.tipo_licenca AS \"Tipo de licença\" "
+        "FROM csagente_acessos a "
+        "LEFT JOIN clientes c ON c.cnpj = a.chave AND c.tipo_licenca = a.tipo_licenca "
+        "ORDER BY a.ultimo_acesso DESC;",
+        dsn=_get_csagente_dsn(),
+    )
+
+
 def registrar_licenca_csagente(
     cnpjs_str: str,
     token: str,

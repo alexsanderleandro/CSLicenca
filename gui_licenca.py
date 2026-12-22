@@ -52,6 +52,7 @@ from licenca import (
     gerar_licenca_csagente,
     salvar_licenca_csagente,
     registrar_licenca_csagente,
+    listar_acessos_csagente,
     listar_clientes_csagente,
 )
 import perguntas_prontas
@@ -1280,7 +1281,50 @@ class LicencaWindow(QMainWindow):
         return painel_page
 
     def _build_clientes_csagente_subtab(self) -> QWidget:
-        """Painel do CSAgente: licenças gravadas no banco CSAgente (somente leitura)."""
+        """Painel do CSAgente: licenças gravadas no banco CSAgente e acessos do mcp-sql (somente leitura)."""
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        subtabs = QTabWidget()
+        outer.addWidget(subtabs)
+        subtabs.addTab(self._build_licencas_csagente_lista(), 'Licenças')
+        subtabs.addTab(self._build_acessos_csagente_subtab(), 'Acessos do mcp-sql')
+        return page
+
+    def _build_acessos_csagente_subtab(self) -> QWidget:
+        """Versão do mcp-sql e último uso de cada usuário em cada CNPJ (gravados pela CSAPI, migration v6)."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        row = QHBoxLayout()
+        btn_refresh = QPushButton('Atualizar')
+        btn_refresh.clicked.connect(lambda: self._reload_acessos_csagente_table(avisar=True))
+        row.addWidget(btn_refresh)
+        self.acessos_csagente_status = QLabel('')
+        row.addWidget(self.acessos_csagente_status)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addWidget(QLabel('Gravado a cada verificação diária da licença do mcp-sql. "Dias sem uso" alto: o '
+                                'usuário parou de usar; "Versão" antiga: o cliente precisa atualizar o pacote.'))
+        self.acessos_csagente_table = self._build_readonly_table()
+        layout.addWidget(self.acessos_csagente_table)
+        self._reload_acessos_csagente_table(avisar=False)
+        return page
+
+    def _reload_acessos_csagente_table(self, avisar: bool = True) -> None:
+        try:
+            colunas, linhas = listar_acessos_csagente()
+        except Exception as e:
+            texto = str(e)
+            if 'csagente_acessos' in texto and ('does not exist' in texto or 'não existe' in texto):
+                texto = 'tabela csagente_acessos não existe: execute a migration_csagente_v6.sql no banco CSAgente'
+            self.acessos_csagente_status.setText(f'⚠ {texto}')
+            if avisar:
+                QMessageBox.critical(self, 'Erro', f'Falha ao consultar os acessos do mcp-sql: {texto}')
+            return
+        self.acessos_csagente_status.setText(f'{len(linhas)} acesso(s)')
+        self._populate_table(self.acessos_csagente_table, colunas, linhas)
+
+    def _build_licencas_csagente_lista(self) -> QWidget:
+        """Licenças gravadas no banco CSAgente (somente leitura)."""
         page = QWidget()
         layout = QVBoxLayout(page)
 
@@ -1537,7 +1581,11 @@ class LicencaWindow(QMainWindow):
             dados_linha = {'columns': columns, 'row': row}
             for c, value in enumerate(row):
                 display = '' if value is None else str(value)
-                item = QTableWidgetItem(display)
+                if isinstance(value, int) and not isinstance(value, bool):
+                    item = QTableWidgetItem()
+                    item.setData(Qt.EditRole, value)  # ordena como número (ex.: dias sem uso)
+                else:
+                    item = QTableWidgetItem(display)
                 item.setToolTip(display)
                 item.setData(Qt.UserRole, dados_linha)
                 table.setItem(r, c, item)
