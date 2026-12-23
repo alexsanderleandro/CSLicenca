@@ -958,12 +958,114 @@ def listar_clientes_csagente() -> Tuple[List[str], List[tuple]]:
     """Lista as licenças do CSAgente (tabela `clientes` do banco CSAgente), somente leitura.
 
     Acrescenta a coluna `segmento` (logo depois de `nome_cliente`), com os nomes dos segmentos lidos do token, porque
-    os segmentos não têm coluna própria no banco."""
+    os segmentos não têm coluna própria no banco, e a coluna `perfis_em_uso` (logo depois de `sql_banco`), com os
+    perfis do mcp-sql que a CSAPI registrou para a licença (vazia antes da migration v7)."""
     colunas, linhas = _fetch_all(
         "SELECT * FROM clientes ORDER BY dataalteracao DESC NULLS LAST;",
         dsn=_get_csagente_dsn(),
     )
-    return incluir_coluna_segmento(colunas, linhas)
+    colunas, linhas = incluir_coluna_segmento(colunas, linhas)
+    colunas, linhas = incluir_coluna_perfis(colunas, linhas, perfis_por_licenca())
+    return incluir_colunas_uso(colunas, linhas, uso_por_licenca())
+
+
+def uso_por_licenca() -> Dict[Tuple[str, str], Tuple[str, str]]:
+    """Uso do mcp-sql por (tipo_licenca, chave), da tabela csagente_acessos (migration v6): versões em uso, da mais
+    recente para a mais antiga, separadas por vírgula, e a data e hora do último acesso (horário de Brasília). Sem a
+    tabela ou com falha, devolve vazio: a lista de licenças não depende dela."""
+    try:
+        _, linhas = _fetch_all(
+            "SELECT tipo_licenca, chave, programa_versao, "
+            "to_char(max(ultimo_acesso) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI') "
+            "FROM csagente_acessos GROUP BY tipo_licenca, chave, programa_versao "
+            "ORDER BY tipo_licenca, chave, max(ultimo_acesso) DESC;",
+            dsn=_get_csagente_dsn(),
+        )
+    except Exception:
+        return {}
+    versoes: Dict[Tuple[str, str], List[str]] = {}
+    ultimo: Dict[Tuple[str, str], str] = {}
+    for tipo, chave, versao, quando in linhas:
+        k = (tipo, chave)
+        versoes.setdefault(k, []).append(versao)
+        ultimo[k] = max(ultimo.get(k, ''), quando or '')
+    return {k: (', '.join(v), ultimo[k]) for k, v in versoes.items()}
+
+
+def incluir_colunas_uso(colunas: List[str], linhas: List[tuple],
+                        uso: Dict[Tuple[str, str], Tuple[str, str]]) -> Tuple[List[str], List[tuple]]:
+    """Insere `versao_em_uso` e `ultimo_acesso_mcp` depois de `perfis_em_uso` (ou no fim), a partir de
+    `uso_por_licenca`."""
+    colunas = list(colunas)
+    if 'versao_em_uso' in colunas:
+        return colunas, linhas
+    i_tipo = colunas.index('tipo_licenca') if 'tipo_licenca' in colunas else None
+    i_chave = colunas.index('cnpj') if 'cnpj' in colunas else None
+    pos = colunas.index('perfis_em_uso') + 1 if 'perfis_em_uso' in colunas else len(colunas)
+    novas = []
+    for linha in linhas:
+        valores = list(linha)
+        chave = (valores[i_tipo], valores[i_chave]) if i_tipo is not None and i_chave is not None else None
+        versao, quando = uso.get(chave, ('', '')) if chave else ('', '')
+        valores[pos:pos] = [versao, quando]
+        novas.append(tuple(valores))
+    colunas[pos:pos] = ['versao_em_uso', 'ultimo_acesso_mcp']
+    return colunas, novas
+
+
+def perfis_por_licenca() -> Dict[Tuple[str, str], str]:
+    """Perfis em uso de cada licença, por (tipo_licenca, chave): "perfil: SERVIDOR / BANCO", separados por vírgula.
+    Sem a tabela csagente_perfis (migration v7) ou com falha na consulta, devolve vazio: a lista de licenças não
+    depende dela."""
+    try:
+        _, linhas = _fetch_all(
+            "SELECT tipo_licenca, chave, perfil, servidor, banco FROM csagente_perfis "
+            "ORDER BY tipo_licenca, chave, perfil, servidor, banco;",
+            dsn=_get_csagente_dsn(),
+        )
+    except Exception:
+        return {}
+    perfis: Dict[Tuple[str, str], List[str]] = {}
+    for tipo, chave, perfil, servidor, banco in linhas:
+        perfis.setdefault((tipo, chave), []).append(f'{perfil}: {servidor} / {banco}')
+    return {k: ', '.join(v) for k, v in perfis.items()}
+
+
+def incluir_coluna_perfis(colunas: List[str], linhas: List[tuple],
+                          perfis: Dict[Tuple[str, str], str]) -> Tuple[List[str], List[tuple]]:
+    """Insere a coluna `perfis_em_uso` depois de `sql_banco` (ou no fim), a partir de `perfis_por_licenca`."""
+    colunas = list(colunas)
+    if 'perfis_em_uso' in colunas:
+        return colunas, linhas
+    i_tipo = colunas.index('tipo_licenca') if 'tipo_licenca' in colunas else None
+    i_chave = colunas.index('cnpj') if 'cnpj' in colunas else None
+    pos = colunas.index('sql_banco') + 1 if 'sql_banco' in colunas else len(colunas)
+    novas = []
+    for linha in linhas:
+        valores = list(linha)
+        chave = (valores[i_tipo], valores[i_chave]) if i_tipo is not None and i_chave is not None else None
+        valores.insert(pos, perfis.get(chave, '') if chave else '')
+        novas.append(tuple(valores))
+    colunas.insert(pos, 'perfis_em_uso')
+    return colunas, novas
+
+
+def listar_perfis_csagente() -> Tuple[List[str], List[tuple]]:
+    """Perfis do mcp-sql em uso (tabela `csagente_perfis`, migration_csagente_v7.sql): servidor e banco de cada
+    licença, com o último usuário, a versão e o último uso, do mais recente para o mais antigo. Somente leitura."""
+    return _fetch_all(
+        "SELECT coalesce(c.nome_cliente, '') AS \"Cliente\", p.perfil AS \"Perfil\", p.servidor AS \"Servidor SQL\", "
+        "p.banco AS \"Banco de dados\", p.usuario AS \"Último usuário\", p.programa_versao AS \"Versão\", "
+        "to_char(p.ultimo_acesso AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI') AS \"Último uso\", "
+        "((now() AT TIME ZONE 'America/Sao_Paulo')::date - (p.ultimo_acesso AT TIME ZONE 'America/Sao_Paulo')::date) "
+        "AS \"Dias sem uso\", "
+        "to_char(p.primeiro_acesso AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS \"Primeiro uso\", "
+        "p.tipo_licenca AS \"Tipo de licença\" "
+        "FROM csagente_perfis p "
+        "LEFT JOIN clientes c ON c.cnpj = p.chave AND c.tipo_licenca = p.tipo_licenca "
+        "ORDER BY p.ultimo_acesso DESC;",
+        dsn=_get_csagente_dsn(),
+    )
 
 
 def incluir_coluna_segmento(colunas: List[str], linhas: List[tuple]) -> Tuple[List[str], List[tuple]]:

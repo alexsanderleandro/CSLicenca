@@ -58,6 +58,7 @@ from licenca import (
     registrar_licenca_csagente,
     listar_acessos_csagente,
     listar_clientes_csagente,
+    listar_perfis_csagente,
 )
 import perguntas_prontas
 try:
@@ -1344,6 +1345,7 @@ class LicencaWindow(QMainWindow):
         outer.addWidget(subtabs)
         subtabs.addTab(self._build_licencas_csagente_lista(), 'Licenças')
         subtabs.addTab(self._build_acessos_csagente_subtab(), 'Acessos do mcp-sql')
+        subtabs.addTab(self._build_perfis_csagente_subtab(), 'Perfis do mcp-sql')
         return page
 
     def _build_acessos_csagente_subtab(self) -> QWidget:
@@ -1378,6 +1380,39 @@ class LicencaWindow(QMainWindow):
             return
         self.acessos_csagente_status.setText(f'{len(linhas)} acesso(s)')
         self._populate_table(self.acessos_csagente_table, colunas, linhas)
+
+    def _build_perfis_csagente_subtab(self) -> QWidget:
+        """Perfis do mcp-sql em uso (servidor SQL e banco de cada licença), gravados pela CSAPI (migration v7)."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        row = QHBoxLayout()
+        btn_refresh = QPushButton('Atualizar')
+        btn_refresh.clicked.connect(lambda: self._reload_perfis_csagente_table(avisar=True))
+        row.addWidget(btn_refresh)
+        self.perfis_csagente_status = QLabel('')
+        row.addWidget(self.perfis_csagente_status)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addWidget(QLabel('Um perfil por servidor SQL e banco, gravado a cada verificação diária da licença do '
+                                'mcp-sql. "Dias sem uso" alto: o perfil foi removido ou parou de ser usado.'))
+        self.perfis_csagente_table = self._build_readonly_table()
+        layout.addWidget(self.perfis_csagente_table)
+        self._reload_perfis_csagente_table(avisar=False)
+        return page
+
+    def _reload_perfis_csagente_table(self, avisar: bool = True) -> None:
+        try:
+            colunas, linhas = listar_perfis_csagente()
+        except Exception as e:
+            texto = str(e)
+            if 'csagente_perfis' in texto and ('does not exist' in texto or 'não existe' in texto):
+                texto = 'tabela csagente_perfis não existe: execute a migration_csagente_v7.sql no banco CSAgente'
+            self.perfis_csagente_status.setText(f'⚠ {texto}')
+            if avisar:
+                QMessageBox.critical(self, 'Erro', f'Falha ao consultar os perfis do mcp-sql: {texto}')
+            return
+        self.perfis_csagente_status.setText(f'{len(linhas)} perfil(is)')
+        self._populate_table(self.perfis_csagente_table, colunas, linhas)
 
     def _build_licencas_csagente_lista(self) -> QWidget:
         """Licenças gravadas no banco CSAgente (somente leitura)."""
@@ -1602,6 +1637,10 @@ class LicencaWindow(QMainWindow):
         'ativo': 'Ativo',
         'sql_servidor': 'Servidor SQL',
         'sql_banco': 'Banco de Dados',
+        'perfis_em_uso': 'Perfis em uso',
+        'versao_em_uso': 'Versão do MCP em uso',
+        'ultimo_acesso_mcp': 'Último acesso ao MCP',
+        'segmento': 'Segmento',
         'api_authorization': 'API Token',
         'api_database_url': 'API Database URL',
         'arq_licenca': 'Arquivo de Licença',
