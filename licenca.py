@@ -406,6 +406,7 @@ TIPOS_LICENCA_CSAGENTE = ('Anthropic/OpenAI/Google', 'CEOsoftware')
 # assinado da licença do CSAgente; o mcp-sql usa a chave para mostrar as
 # perguntas prontas e as orientações do ramo do cliente. A chave é fixa:
 # muda o nome à vontade, mas a chave precisa bater com a do perguntas.json.
+# 'ceosoftware' é o uso interno (analistas e diretoria da CEOSoftware): vê as perguntas de todos os segmentos.
 SEGMENTOS_CSAGENTE: Dict[str, str] = {
     'auto_pecas': 'Auto peças',
     'papelaria': 'Papelaria',
@@ -417,6 +418,7 @@ SEGMENTOS_CSAGENTE: Dict[str, str] = {
     'industria': 'Indústria',
     'oficina_mecanica': 'Oficina mecânica',
     'auto_center': 'Auto Center',
+    'ceosoftware': 'CEOSOFTWARE (todas as perguntas)',
 }
 MAX_SEGMENTOS_CSAGENTE = 3
 MAX_USUARIO_CSAGENTE = 50
