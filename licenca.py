@@ -944,12 +944,42 @@ def _get_csagente_dsn() -> str:
     return dsn
 
 
+def nomes_segmentos_do_token(token: str) -> str:
+    """Nomes dos segmentos gravados no token da licença, separados por vírgula (vazio sem segmento ou com token
+    ilegível). Não confere a validade: a licença pode ter vencido e continua aparecendo no painel."""
+    try:
+        chaves = verificar_licenca(token or '', validar_validade=False).get('segmentos') or []
+    except Exception:
+        return ''
+    return ', '.join(SEGMENTOS_CSAGENTE.get(c, c) for c in chaves)
+
+
 def listar_clientes_csagente() -> Tuple[List[str], List[tuple]]:
-    """Lista as licenças do CSAgente (tabela `clientes` do banco CSAgente), somente leitura."""
-    return _fetch_all(
+    """Lista as licenças do CSAgente (tabela `clientes` do banco CSAgente), somente leitura.
+
+    Acrescenta a coluna `segmento` (logo depois de `nome_cliente`), com os nomes dos segmentos lidos do token, porque
+    os segmentos não têm coluna própria no banco."""
+    colunas, linhas = _fetch_all(
         "SELECT * FROM clientes ORDER BY dataalteracao DESC NULLS LAST;",
         dsn=_get_csagente_dsn(),
     )
+    return incluir_coluna_segmento(colunas, linhas)
+
+
+def incluir_coluna_segmento(colunas: List[str], linhas: List[tuple]) -> Tuple[List[str], List[tuple]]:
+    """Insere a coluna `segmento` depois de `nome_cliente` (ou no fim, se ela faltar), calculada do `token`."""
+    colunas = list(colunas)
+    if 'segmento' in colunas:
+        return colunas, linhas
+    i_token = colunas.index('token') if 'token' in colunas else None
+    pos = colunas.index('nome_cliente') + 1 if 'nome_cliente' in colunas else len(colunas)
+    novas = []
+    for linha in linhas:
+        valores = list(linha)
+        valores.insert(pos, nomes_segmentos_do_token(valores[i_token]) if i_token is not None else '')
+        novas.append(tuple(valores))
+    colunas.insert(pos, 'segmento')
+    return colunas, novas
 
 
 def listar_acessos_csagente() -> Tuple[List[str], List[tuple]]:
