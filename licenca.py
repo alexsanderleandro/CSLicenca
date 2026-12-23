@@ -401,6 +401,24 @@ def _assinar_payload(payload: Dict[str, Any]) -> str:
 
 APLICATIVO_CSAGENTE = 'CSAgente'
 TIPOS_LICENCA_CSAGENTE = ('Anthropic/OpenAI/Google', 'CEOsoftware')
+
+# Segmentos de atividade do cliente (chave -> nome na tela). Vão no token
+# assinado da licença do CSAgente; o mcp-sql usa a chave para mostrar as
+# perguntas prontas e as orientações do ramo do cliente. A chave é fixa:
+# muda o nome à vontade, mas a chave precisa bater com a do perguntas.json.
+SEGMENTOS_CSAGENTE: Dict[str, str] = {
+    'auto_pecas': 'Auto peças',
+    'papelaria': 'Papelaria',
+    'distribuidor_alimentos': 'Distribuidor atacadista de carnes e alimentos em geral',
+    'distribuidor_descartaveis': 'Distribuidor atacadista de descartáveis',
+    'servicos': 'Prestador de serviços',
+    'comercio_atacadista': 'Comércio atacadista',
+    'comercio_varejista': 'Comércio varejista',
+    'industria': 'Indústria',
+    'oficina_mecanica': 'Oficina mecânica',
+    'auto_center': 'Auto Center',
+}
+MAX_SEGMENTOS_CSAGENTE = 3
 MAX_USUARIO_CSAGENTE = 50
 
 
@@ -410,6 +428,28 @@ def _validar_tipo_licenca_csagente(tipo_licenca: str) -> str:
         opcoes = "' ou '".join(TIPOS_LICENCA_CSAGENTE)
         raise ValueError(f"Selecione o tipo de licença do CSAgente: '{opcoes}'.")
     return tipo_licenca
+
+
+def _validar_segmentos(segmentos: Any) -> List[str]:
+    """Confere os segmentos da licença: chaves de SEGMENTOS_CSAGENTE, sem repetir, até MAX_SEGMENTOS_CSAGENTE.
+
+    Lista vazia é válida (o cliente fica com as perguntas gerais). Devolve as
+    chaves na ordem de SEGMENTOS_CSAGENTE, para o token sair igual com a mesma
+    escolha.
+    """
+    if segmentos is None:
+        return []
+    if isinstance(segmentos, str):
+        segmentos = [s.strip() for s in segmentos.split(',') if s.strip()]
+    lista = [str(s).strip() for s in segmentos]
+    desconhecidos = [s for s in lista if s not in SEGMENTOS_CSAGENTE]
+    if desconhecidos:
+        raise ValueError(f"Segmento desconhecido: {', '.join(desconhecidos)}.")
+    if len(set(lista)) != len(lista):
+        raise ValueError("Segmento repetido na licença.")
+    if len(lista) > MAX_SEGMENTOS_CSAGENTE:
+        raise ValueError(f"Escolha no máximo {MAX_SEGMENTOS_CSAGENTE} segmentos.")
+    return [s for s in SEGMENTOS_CSAGENTE if s in lista]
 
 
 def _validar_usuarios(usuarios: Any) -> List[str]:
@@ -446,13 +486,15 @@ def gerar_licenca_csagente(
     sql_servidor: str,
     sql_banco: str,
     tipo_licenca: str,
+    segmentos: Any = None,
 ) -> str:
     """Gera o token assinado da licença do app CSAgente.
 
     Mesmas regras de CNPJs, nomes, servidor/banco SQL e validade de
     `gerar_licenca`; no lugar dos IDs de celular vai a lista de `usuarios`.
     O payload leva `aplicativo = "CSAgente"`, `tipo_licenca` (um de
-    TIPOS_LICENCA_CSAGENTE) e `usuarios`, todos cobertos pela assinatura.
+    TIPOS_LICENCA_CSAGENTE), `usuarios` e `segmentos` (chaves de
+    SEGMENTOS_CSAGENTE, pode ser vazia), todos cobertos pela assinatura.
     """
     if not cnpjs:
         raise ValueError("É obrigatório informar pelo menos um CNPJ.")
@@ -460,6 +502,7 @@ def gerar_licenca_csagente(
     usuarios = _validar_usuarios(usuarios)
     sql_servidor, sql_banco = _validar_sql(sql_servidor, sql_banco)
     tipo_licenca = _validar_tipo_licenca_csagente(tipo_licenca)
+    segmentos = _validar_segmentos(segmentos)
     _validar_validade(validade)
 
     payload = {
@@ -468,6 +511,7 @@ def gerar_licenca_csagente(
         "cnpjs": cnpjs,
         "nomes": nomes,
         "usuarios": usuarios,
+        "segmentos": segmentos,
         "validade": validade,
         "nome_cliente": nome_cliente,
         "sql_servidor": sql_servidor,
@@ -512,6 +556,7 @@ def serializar_licenca_csagente(
             cnpjs, payload_meta.get("nomes"), payload_meta.get("nome_cliente") or ""
         ),
         "usuarios": usuarios,
+        "segmentos": list(payload_meta.get("segmentos") or []),
         "token": token,
         "validade": payload_meta.get("validade"),
         "nome_cliente": payload_meta.get("nome_cliente") or "",

@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from licenca import _exec_db_statements, _fetch_all, _get_csagente_dsn
+from licenca import SEGMENTOS_CSAGENTE, _exec_db_statements, _fetch_all, _get_csagente_dsn
 
 AREAS_ERP = (
     'contas_receber', 'contas_pagar', 'caixa_bancos', 'cobranca', 'cheques', 'resultado_financeiro',
@@ -41,6 +41,11 @@ RE_ID = re.compile(r"^[a-z0-9_]{1,48}$")
 RE_ARG = re.compile(r"^[a-z0-9_]{1,32}$")
 RE_MARCADOR = re.compile(r"\{([^{}]*)\}")
 NAO_INFORMADO = "(não informado)"
+RE_SEGMENTO = re.compile(r"^[a-z0-9_]{1,40}$")
+MAX_SEGMENTOS = 20            # segmentos descritos no topo da lista
+MAX_SEGMENTOS_PERGUNTA = 10   # segmentos marcados numa pergunta
+MAX_NOME_SEGMENTO = 60
+MAX_ORIENTACAO = 1200
 
 
 class PerguntasInvalidas(ValueError):
@@ -49,6 +54,8 @@ class PerguntasInvalidas(ValueError):
 
 @dataclass(frozen=True)
 class Argumento:
+    """Um campo preenchível de uma pergunta pronta (ex.: "período"), mostrado como formulário pelo aplicativo
+    de IA quando `obrigatorio` ou com `padrao` quando deixado em branco."""
     nome: str
     descricao: str = ""
     obrigatorio: bool = False
@@ -57,12 +64,14 @@ class Argumento:
 
 @dataclass(frozen=True)
 class Pergunta:
+    """Uma pergunta pronta da lista: `texto` é o modelo com marcadores ({periodo}), preenchidos por `montar`."""
     id: str
     titulo: str
     categoria: str
     texto: str
     area: str = ""
     argumentos: Tuple[Argumento, ...] = ()
+    segmentos: Tuple[str, ...] = ()  # vazio = pergunta geral, para todos os segmentos
 
     def montar(self, valores: Optional[Dict[str, Any]] = None) -> str:
         """Texto com os argumentos trocados; o vazio usa o `padrao` do argumento. Levanta ValueError se faltar um
@@ -82,15 +91,30 @@ class Pergunta:
 
 
 @dataclass(frozen=True)
+class Segmento:
+    """Um ramo de atividade descrito na lista: `orientacao` diz à IA como ler os dados desse ramo."""
+    chave: str
+    nome: str
+    orientacao: str = ""
+
+
+@dataclass(frozen=True)
 class Catalogo:
+    """A lista de perguntas prontas lida (ou vazia, em VAZIO), com `ids` pronto para busca por `pergunta`."""
     versao: int
     perguntas: Tuple[Pergunta, ...] = ()
     atualizado_em: str = ""
     origem: str = ""  # caminho do arquivo lido ("" = nenhuma lista válida)
     ids: Dict[str, Pergunta] = field(default_factory=dict, compare=False, repr=False)
+    segmentos: Tuple[Segmento, ...] = ()
 
     def pergunta(self, id_: str) -> Optional[Pergunta]:
+        """A pergunta com este id, ou None se não existir na lista."""
         return self.ids.get(id_)
+
+    def segmento(self, chave: str) -> Optional[Segmento]:
+        """O segmento com esta chave, ou None se a lista não o descrever."""
+        return next((s for s in self.segmentos if s.chave == chave), None)
 
 
 VAZIO = Catalogo(0)
@@ -98,6 +122,8 @@ VAZIO = Catalogo(0)
 
 # ------------------------------------------------------------------ validação
 def _texto(valor: Any, campo: str, maximo: int, obrigatorio: bool = True) -> str:
+    """Confere e devolve `valor` como texto não vazio (salvo se `obrigatorio=False`) até `maximo` caracteres;
+    levanta PerguntasInvalidas, citando `campo`, se o formato ou o tamanho não servirem."""
     if valor is None and not obrigatorio:
         return ""
     if not isinstance(valor, str):
@@ -111,6 +137,8 @@ def _texto(valor: Any, campo: str, maximo: int, obrigatorio: bool = True) -> str
 
 
 def _argumentos(valor: Any, onde: str) -> Tuple[Argumento, ...]:
+    """Valida a lista de argumentos de uma pergunta (até MAX_ARGUMENTOS) e devolve as tuplas Argumento;
+    levanta PerguntasInvalidas, citando `onde`, se o formato não servir."""
     if valor is None:
         return ()
     if not isinstance(valor, list):
@@ -135,9 +163,53 @@ def _argumentos(valor: Any, onde: str) -> Tuple[Argumento, ...]:
     return tuple(saida)
 
 
-def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "") -> Catalogo:
+def _segmentos(valor: Any, chaves_validas: Optional[Iterable[str]]) -> Tuple[Segmento, ...]:
+    """Valida o objeto `segmentos` do topo da lista ({chave: {nome, orientacao}}). `chaves_validas`: as do
+    CSLicenca, na publicação (chave desconhecida é recusada); no MCP, sem elas, só o formato é conferido."""
+    if valor is None:
+        return ()
+    if not isinstance(valor, dict):
+        raise PerguntasInvalidas("segmentos: precisa ser um objeto {chave: {nome, orientacao}}.")
+    if len(valor) > MAX_SEGMENTOS:
+        raise PerguntasInvalidas(f"segmentos: até {MAX_SEGMENTOS} (tem {len(valor)}).")
+    validas = set(chaves_validas) if chaves_validas is not None else None
+    saida: List[Segmento] = []
+    for chave, s in valor.items():
+        lugar = f"segmentos.{chave}"
+        if not RE_SEGMENTO.match(chave):
+            raise PerguntasInvalidas(f"{lugar}: use só letras minúsculas sem acento, números e _ (até 40).")
+        if validas is not None and chave not in validas:
+            raise PerguntasInvalidas(f"{lugar}: segmento que não existe no CSLicenca.")
+        if not isinstance(s, dict):
+            raise PerguntasInvalidas(f"{lugar}: precisa ser um objeto com nome e orientacao.")
+        saida.append(Segmento(chave, _texto(s.get("nome"), f"{lugar}.nome", MAX_NOME_SEGMENTO),
+                              _texto(s.get("orientacao"), f"{lugar}.orientacao", MAX_ORIENTACAO, False)))
+    return tuple(saida)
+
+
+def _segmentos_pergunta(valor: Any, onde: str, descritos: Iterable[str]) -> Tuple[str, ...]:
+    """Valida a lista `segmentos` de uma pergunta: cada chave precisa estar descrita no topo da lista."""
+    if valor is None:
+        return ()
+    if not isinstance(valor, list) or not all(isinstance(s, str) for s in valor):
+        raise PerguntasInvalidas(f"{onde}.segmentos: precisa ser uma lista de chaves.")
+    if not valor:
+        raise PerguntasInvalidas(f"{onde}.segmentos: lista vazia (tire o campo para a pergunta valer para todos).")
+    if len(valor) > MAX_SEGMENTOS_PERGUNTA:
+        raise PerguntasInvalidas(f"{onde}.segmentos: até {MAX_SEGMENTOS_PERGUNTA}.")
+    if len(set(valor)) != len(valor):
+        raise PerguntasInvalidas(f"{onde}.segmentos: segmento repetido.")
+    faltam = [s for s in valor if s not in set(descritos)]
+    if faltam:
+        raise PerguntasInvalidas(f"{onde}.segmentos: '{faltam[0]}' não está descrito em segmentos, no topo da lista.")
+    return tuple(valor)
+
+
+def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "",
+            chaves_segmento: Optional[Iterable[str]] = None) -> Catalogo:
     """Confere o formato e devolve o catálogo. `areas`: chaves válidas de areas_erp.json (na publicação a área
-    desconhecida é recusada; no MCP, sem `areas`, ela só esconde a pergunta). Levanta PerguntasInvalidas."""
+    desconhecida é recusada; no MCP, sem `areas`, ela só esconde a pergunta). `chaves_segmento`: as chaves de
+    segmento do CSLicenca, na publicação. Levanta PerguntasInvalidas."""
     if not isinstance(dados, dict):
         raise PerguntasInvalidas("o arquivo precisa ser um objeto JSON com 'versao' e 'perguntas'.")
     versao = dados.get("versao")
@@ -149,6 +221,8 @@ def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "")
     if len(lista) > MAX_PERGUNTAS:
         raise PerguntasInvalidas(f"perguntas: até {MAX_PERGUNTAS} (tem {len(lista)}).")
     validas = set(areas) if areas is not None else None
+    segmentos = _segmentos(dados.get("segmentos"), chaves_segmento)
+    descritos = [s.chave for s in segmentos]
     perguntas: List[Pergunta] = []
     ids: Dict[str, Pergunta] = {}
     for i, p in enumerate(lista, 1):
@@ -173,11 +247,12 @@ def validar(dados: Any, areas: Optional[Iterable[str]] = None, origem: str = "")
         if nomes - marcadores:
             raise PerguntasInvalidas(f"{onde}.argumentos: '{sorted(nomes - marcadores)[0]}' não aparece no texto.")
         perg = Pergunta(id_, _texto(p.get("titulo"), f"{onde}.titulo", MAX_TITULO),
-                        _texto(p.get("categoria") or "Geral", f"{onde}.categoria", MAX_CATEGORIA), texto, area, args)
+                        _texto(p.get("categoria") or "Geral", f"{onde}.categoria", MAX_CATEGORIA), texto, area, args,
+                        _segmentos_pergunta(p.get("segmentos"), onde, descritos))
         perguntas.append(perg)
         ids[id_] = perg
     return Catalogo(versao, tuple(perguntas), _texto(dados.get("atualizado_em"), "atualizado_em", 30, False),
-                    origem, ids)
+                    origem, ids, segmentos)
 
 
 # ------------------------------------------------------------------ arquivo e banco
@@ -193,7 +268,7 @@ def ler_arquivo(caminho: str) -> Tuple[Catalogo, Dict[str, Any]]:
         raise PerguntasInvalidas(f"JSON inválido: {e}") from e
     if isinstance(dados, dict) and "versao" not in dados:
         dados = {"versao": 1, **dados}  # a versão é definida na publicação
-    return validar(dados, AREAS_ERP), dados
+    return validar(dados, AREAS_ERP, chaves_segmento=SEGMENTOS_CSAGENTE), dados
 
 
 @dataclass(frozen=True)
@@ -216,25 +291,36 @@ def ler_publicada() -> Optional[Publicada]:
 
 
 def comparar(novo: Catalogo, anterior: Optional[Dict[str, Any]]) -> Tuple[List[str], List[str], List[str]]:
-    """(novas, alteradas, removidas): ids das perguntas em relação à versão publicada."""
+    """(novas, alteradas, removidas): ids das perguntas em relação à versão publicada. Os segmentos descritos
+    no topo da lista entram como 'segmento:<chave>', para uma mudança só na orientação também contar."""
     antes: Dict[str, Any] = {}
+    seg_antes: Dict[str, Any] = {}
     if anterior:
         antes = {p.get("id"): p for p in anterior.get("perguntas") or [] if isinstance(p, dict)}
-    agora = {p.id: p for p in novo.perguntas}
-    novas = [i for i in agora if i not in antes]
-    removidas = [i for i in antes if i not in agora]
-    alteradas = [i for i, p in agora.items() if i in antes and _como_dict(p) != _normalizar(antes[i])]
+        if isinstance(anterior.get("segmentos"), dict):
+            seg_antes = {f"segmento:{k}": v for k, v in anterior["segmentos"].items()}
+    topo = anterior.get("segmentos") if anterior else None
+    agora: Dict[str, Any] = {p.id: _como_dict(p) for p in novo.perguntas}
+    antes_n: Dict[str, Any] = {i: _normalizar(d, topo) for i, d in antes.items()}
+    agora.update({f"segmento:{s.chave}": (s.nome, s.orientacao) for s in novo.segmentos})
+    antes_n.update({k: (str((v or {}).get("nome") or "").strip(), str((v or {}).get("orientacao") or "").strip())
+                    if isinstance(v, dict) else None for k, v in seg_antes.items()})
+    novas = [i for i in agora if i not in antes_n]
+    removidas = [i for i in antes_n if i not in agora]
+    alteradas = [i for i, d in agora.items() if i in antes_n and d != antes_n[i]]
     return novas, alteradas, removidas
 
 
 def _como_dict(p: Pergunta) -> Dict[str, Any]:
     return {"titulo": p.titulo, "categoria": p.categoria, "area": p.area, "texto": p.texto,
-            "argumentos": [(a.nome, a.descricao, a.obrigatorio, a.padrao) for a in p.argumentos]}
+            "argumentos": [(a.nome, a.descricao, a.obrigatorio, a.padrao) for a in p.argumentos],
+            "segmentos": list(p.segmentos)}
 
 
-def _normalizar(d: Dict[str, Any]) -> Dict[str, Any]:
+def _normalizar(d: Dict[str, Any], segmentos: Any = None) -> Dict[str, Any]:
     try:
-        p = validar({"versao": 1, "perguntas": [d]}).perguntas[0]
+        p = validar({"versao": 1, "segmentos": segmentos if isinstance(segmentos, dict) else None,
+                     "perguntas": [d]}).perguntas[0]
     except PerguntasInvalidas:
         return {}
     return _como_dict(p)
@@ -242,7 +328,7 @@ def _normalizar(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def publicar(dados: Dict[str, Any]) -> int:
     """Grava os dados como versão nova (maior + 1, também dentro do conteúdo) e devolve o número dela."""
-    validar(dados, AREAS_ERP)
+    validar(dados, AREAS_ERP, chaves_segmento=SEGMENTOS_CSAGENTE)
     conteudo = {k: v for k, v in dados.items() if k != "versao"}
     _exec_db_statements([(
         "INSERT INTO csagente_perguntas (versao, conteudo, publicado_por) "

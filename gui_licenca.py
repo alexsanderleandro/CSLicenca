@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QAbstractItemView,
     QMenu,
+    QGridLayout,
 )
 # pyrefly: ignore [missing-import]
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
@@ -47,7 +48,10 @@ from licenca import (
     resolver_nomes,
     APLICATIVO_CSAGENTE,
     TIPOS_LICENCA_CSAGENTE,
+    SEGMENTOS_CSAGENTE,
+    MAX_SEGMENTOS_CSAGENTE,
     MAX_USUARIO_CSAGENTE,
+    verificar_licenca,
     nome_arquivo_licenca_csagente,
     gerar_licenca_csagente,
     salvar_licenca_csagente,
@@ -1009,6 +1013,8 @@ class LicencaWindow(QMainWindow):
             on_validate=self._validar_usuario_digitado,
         )
 
+        self._build_segmentos_csagente(layout)
+
         self.ag_validade, self.ag_sem_validade_cb = self._build_validade_row(layout)
 
         self.ag_ativa_cb = QCheckBox('Ativa (salvar como ativa no banco CSAgente)')
@@ -1025,6 +1031,44 @@ class LicencaWindow(QMainWindow):
         self.ag_gerado_em_label = QLabel('')
         layout.addWidget(self.ag_gerado_em_label)
         return page
+
+    def _build_segmentos_csagente(self, layout: QVBoxLayout) -> None:
+        """Grade de caixas de seleção com os segmentos de atividade do cliente.
+
+        Os segmentos vão no token da licença e definem quais perguntas prontas
+        e orientações do ramo o mcp-sql mostra. Nenhum marcado = só as
+        perguntas gerais. Passando de MAX_SEGMENTOS_CSAGENTE, a última marcada
+        é desmarcada com um aviso.
+        """
+        layout.addWidget(QLabel(
+            f'Segmento do cliente (até {MAX_SEGMENTOS_CSAGENTE}; define as perguntas prontas do ramo):'
+        ))
+        grade = QGridLayout()
+        self.ag_segmento_cbs: Dict[str, QCheckBox] = {}
+        for i, (chave, nome) in enumerate(SEGMENTOS_CSAGENTE.items()):
+            cb = QCheckBox(nome)
+            cb.toggled.connect(lambda marcado, c=chave: self._segmento_marcado(c, marcado))
+            self.ag_segmento_cbs[chave] = cb
+            grade.addWidget(cb, i // 2, i % 2)
+        layout.addLayout(grade)
+
+    def _segmento_marcado(self, chave: str, marcado: bool) -> None:
+        """Impede marcar mais de MAX_SEGMENTOS_CSAGENTE segmentos."""
+        if marcado and len(self._get_segmentos_csagente()) > MAX_SEGMENTOS_CSAGENTE:
+            self.ag_segmento_cbs[chave].setChecked(False)
+            QMessageBox.information(self, 'Info', f'Escolha no máximo {MAX_SEGMENTOS_CSAGENTE} segmentos.')
+
+    def _get_segmentos_csagente(self) -> List[str]:
+        """Chaves dos segmentos marcados, na ordem de SEGMENTOS_CSAGENTE."""
+        return [chave for chave, cb in self.ag_segmento_cbs.items() if cb.isChecked()]
+
+    def _set_segmentos_csagente(self, segmentos: Any) -> None:
+        """Marca só os segmentos informados; chave desconhecida é ignorada."""
+        marcar = set(segmentos or [])
+        for chave, cb in self.ag_segmento_cbs.items():
+            cb.blockSignals(True)
+            cb.setChecked(chave in marcar)
+            cb.blockSignals(False)
 
     def _validar_usuario_digitado(self, raw: str) -> str:
         """Validação ao adicionar um usuário na lista: avisa e descarta se inválido."""
@@ -1077,6 +1121,8 @@ class LicencaWindow(QMainWindow):
         qtde = dados.get('qtde_cnpjs')
         self.ag_qtde_cnpj_spin.setValue(max(1, qtde if qtde is not None else len(cnpjs)))
 
+        self._set_segmentos_csagente(dados.get('segmentos'))
+
         usuarios = dados.get('usuarios') or []
         self._preencher_lista_simples(self.ag_usuario_list, usuarios)
         qtde_u = dados.get('qtde_usuarios')
@@ -1098,6 +1144,7 @@ class LicencaWindow(QMainWindow):
         self.ag_qtde_cnpj_spin.setValue(1)
         self.ag_usuario_list.clear()
         self.ag_qtde_usuario_spin.setValue(1)
+        self._set_segmentos_csagente([])
         self.ag_sem_validade_cb.setChecked(False)
         self.ag_validade.setEnabled(True)
         self.ag_validade.setDate(QDate.currentDate())
@@ -1156,11 +1203,13 @@ class LicencaWindow(QMainWindow):
         sql_servidor = self.ag_sql_servidor_edit.text().strip()
         sql_banco = self.ag_sql_banco_edit.text().strip()
         nome_cliente = ','.join(nomes)
+        segmentos = self._get_segmentos_csagente()
 
         # Valida os dados gerando o token antes de pedir o caminho do arquivo
         try:
             token = gerar_licenca_csagente(
                 cnpjs, usuarios, validade or '9999-12-31', nomes, sql_servidor, sql_banco, tipo,
+                segmentos=segmentos,
             )
         except ValueError as e:
             QMessageBox.warning(self, 'Dados inválidos', str(e))
@@ -1203,6 +1252,7 @@ class LicencaWindow(QMainWindow):
             'cnpjs': cnpjs,
             'nomes': nomes,
             'usuarios': usuarios,
+            'segmentos': segmentos,
             'nome_cliente': nome_cliente,
             'validade': validade,
             'sql_servidor': sql_servidor,
@@ -1233,8 +1283,9 @@ class LicencaWindow(QMainWindow):
     def _carregar_cliente_csagente_do_painel(self, row: int, column: int) -> None:
         """Duplo clique em 'Clientes CSAgente' carrega o registro na aba CSAgente.
 
-        A tabela do banco CSAgente já tem todos os campos da licença, então não
-        precisa do arquivo .key.
+        A tabela do banco CSAgente já tem os campos da licença, então não
+        precisa do arquivo .key. Os segmentos não têm coluna própria: vêm do
+        token gravado no registro (sem conferir a validade, que pode ter vencido).
         """
         item = self.clientes_csagente_table.item(row, 0)
         dados = item.data(Qt.UserRole) if item else None
@@ -1247,7 +1298,12 @@ class LicencaWindow(QMainWindow):
 
         cnpjs = _lista(registro.get('cnpj'))
         validade = registro.get('validade')
+        try:
+            segmentos = verificar_licenca(registro.get('token') or '', validar_validade=False).get('segmentos') or []
+        except Exception:
+            segmentos = []
         self._popular_campos_csagente({
+            'segmentos': segmentos,
             'tipo_licenca': registro.get('tipo_licenca') or '',
             'cnpjs': cnpjs,
             'nomes': resolver_nomes(cnpjs, None, registro.get('nome_cliente') or ''),
