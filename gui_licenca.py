@@ -1501,9 +1501,11 @@ class LicencaWindow(QMainWindow):
             self._populate_table(self.perguntas_table, ['id', 'título', 'categoria', 'área'], [])
             return
         lista = [p for p in pub.dados.get('perguntas') or [] if isinstance(p, dict)]
+        quando = perguntas_prontas.data_hora(pub.dados.get('atualizado_em'))
         self.perguntas_status.setText(f'Versão {pub.versao}, publicada em {pub.publicado_em}'
                                       + (f' por {pub.publicado_por}' if pub.publicado_por else '')
-                                      + f': {len(lista)} pergunta(s).')
+                                      + f': {len(lista)} pergunta(s)'
+                                      + (f', lista atualizada em {quando}' if quando else '') + '.')
         self._populate_table(self.perguntas_table, ['id', 'título', 'categoria', 'área'],
                              [(p.get('id', ''), p.get('titulo', ''), p.get('categoria') or 'Geral', p.get('area', ''))
                               for p in lista])
@@ -1524,16 +1526,25 @@ class LicencaWindow(QMainWindow):
             return
         novas, alteradas, removidas = perguntas_prontas.comparar(cat, pub.dados if pub else None)
         if pub and not (novas or alteradas or removidas):
-            QMessageBox.information(self, 'Perguntas prontas', f'O arquivo é igual à versão {pub.versao} publicada.')
+            QMessageBox.information(self, 'Perguntas prontas',
+                                    f'O arquivo é igual à versão {pub.versao} publicada.\n\n'
+                                    f'{perguntas_prontas.resumo_arquivo(cat)}\n'
+                                    f'{perguntas_prontas.resumo_publicada(pub)}')
             return
 
         def _ids(lista):
             return ', '.join(lista[:8]) + (f' e mais {len(lista) - 8}' if len(lista) > 8 else '') if lista else '—'
 
-        proxima = (pub.versao if pub else 0) + 1
+        proxima = perguntas_prontas.proxima_versao(dados, pub.versao if pub else None)
+        datas = perguntas_prontas.resumo_arquivo(cat) + (f'\n{perguntas_prontas.resumo_publicada(pub)}' if pub else '')
+        numero = ''
+        if pub and cat.versao < proxima:
+            numero = (f'\n\nO arquivo diz versão {cat.versao}, mas a última publicada é a {pub.versao}: ela sai como '
+                      f'{proxima}. Ponha {proxima} no perguntas_padrao.json do mcp-sql, para o pacote e o banco '
+                      'terem o mesmo número.')
         resposta = QMessageBox.question(
             self, 'Publicar perguntas prontas',
-            f'Publicar como versão {proxima}, com {len(cat.perguntas)} pergunta(s)?\n\n'
+            f'Publicar como versão {proxima}, com {len(cat.perguntas)} pergunta(s)?\n\n{datas}{numero}\n\n'
             f'Novas ({len(novas)}): {_ids(novas)}\nAlteradas ({len(alteradas)}): {_ids(alteradas)}\n'
             f'Removidas ({len(removidas)}): {_ids(removidas)}\n\n'
             'Os clientes recebem a versão nova na próxima verificação da licença do mcp-sql.')

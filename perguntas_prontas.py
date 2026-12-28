@@ -6,6 +6,11 @@ de prompts e ferramenta perguntas_prontas). A aba "Perguntas prontas" do CSLicen
 publicação grava uma versão nova em csagente_perguntas (migration_csagente_v5.sql) e a CSAPI a entrega aos
 clientes na verificação diária da licença.
 
+Numeração: a publicação usa o maior número entre a última versão publicada + 1 e o `versao` do arquivo. O pacote
+do mcp-sql leva o arquivo com esse número para as máquinas, e o MCP só aceita da CSAPI uma versão maior que a
+sua: ao mudar o conteúdo, suba o `versao` do arquivo, e ele vira o número publicado. `atualizado_em` (data e hora
+da última mudança) aparece na comparação com a versão publicada.
+
 A validação abaixo é uma CÓPIA da do mcp-sql (mcpsql/perguntas.py, de MAX_BYTES até validar): mantenha as duas
 iguais. AREAS_ERP são as chaves de mcpsql/areas_erp.json do mcp-sql: atualize quando o dicionário mudar.
 """
@@ -326,15 +331,51 @@ def _normalizar(d: Dict[str, Any], segmentos: Any = None) -> Dict[str, Any]:
     return _como_dict(p)
 
 
+def proxima_versao(dados: Dict[str, Any], publicada: Optional[int]) -> int:
+    """Número da próxima publicação: o maior entre a última publicada + 1 e o `versao` do arquivo. Assim o número
+    no banco nunca fica abaixo do que o pacote do mcp-sql já levou às máquinas (o MCP só aceita versão maior).
+    É a mesma conta que `publicar` faz no banco, para a tela mostrar o número antes de gravar."""
+    arquivo = dados.get("versao")
+    if not isinstance(arquivo, int) or isinstance(arquivo, bool):
+        arquivo = 1
+    return max((publicada or 0) + 1, arquivo)
+
+
+def data_hora(texto: Any) -> str:
+    """'AAAA-MM-DD' ou 'AAAA-MM-DD HH:MM' como 'DD/MM/AAAA' ou 'DD/MM/AAAA HH:MM'. Outro texto sai como veio;
+    vazio sai vazio."""
+    t = str(texto or "").strip()
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2})(?::\d{2})?)?", t)
+    if not m:
+        return t
+    ano, mes, dia, hora = m.groups()
+    return f"{dia}/{mes}/{ano}" + (f" {hora}" if hora else "")
+
+
+def resumo_arquivo(cat: Catalogo) -> str:
+    """Linha com o número e a data e hora do arquivo escolhido, para comparar com a versão publicada."""
+    quando = data_hora(cat.atualizado_em)
+    return f"Arquivo: versão {cat.versao}, " + (f"atualizado em {quando}." if quando else "sem data de atualização.")
+
+
+def resumo_publicada(pub: Publicada) -> str:
+    """Linha com o número, a data e hora da publicação e a do conteúdo da versão publicada."""
+    quando = data_hora((pub.dados or {}).get("atualizado_em"))
+    return (f"Publicada: versão {pub.versao}, em {pub.publicado_em}"
+            + (f" por {pub.publicado_por}" if pub.publicado_por else "")
+            + (f", com a lista atualizada em {quando}" if quando else "") + ".")
+
+
 def publicar(dados: Dict[str, Any]) -> int:
-    """Grava os dados como versão nova (maior + 1, também dentro do conteúdo) e devolve o número dela."""
-    validar(dados, AREAS_ERP, chaves_segmento=SEGMENTOS_CSAGENTE)
+    """Grava os dados como versão nova e devolve o número dela: o maior entre a última publicada + 1 e o `versao`
+    do arquivo (ver proxima_versao), calculado no banco e gravado também dentro do conteúdo."""
+    cat = validar(dados, AREAS_ERP, chaves_segmento=SEGMENTOS_CSAGENTE)
     conteudo = {k: v for k, v in dados.items() if k != "versao"}
     _exec_db_statements([(
         "INSERT INTO csagente_perguntas (versao, conteudo, publicado_por) "
         "SELECT v, jsonb_build_object('versao', v) || %s::jsonb, %s "
-        "FROM (SELECT coalesce(max(versao), 0) + 1 AS v FROM csagente_perguntas) n",
-        (json.dumps(conteudo, ensure_ascii=False), getpass.getuser()),
+        "FROM (SELECT greatest(coalesce(max(versao), 0) + 1, %s) AS v FROM csagente_perguntas) n",
+        (json.dumps(conteudo, ensure_ascii=False), getpass.getuser(), cat.versao),
     )], dsn=_get_csagente_dsn())
     publicada = ler_publicada()
     return publicada.versao if publicada else 0
