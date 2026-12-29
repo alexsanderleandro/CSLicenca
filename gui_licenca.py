@@ -70,6 +70,7 @@ except ImportError:
     load_config = None
     get_api_config = None
     save_api_config = None
+from config import LICENCAS_DIR_CSCOLETOR, LICENCAS_DIR_CSAGENTE
 from version import VERSION
 from styles import LightTheme, apply_theme
 
@@ -306,6 +307,37 @@ class LicencaWindow(QMainWindow):
         _nome_arq = nomes[0] if nomes else ''
         safe = ''.join(ch for ch in _nome_arq if (ch.isalnum() or ch in (' ', '_', '-'))).strip().replace(' ', '_')
         return f'{prefixo}_{safe or "cliente"}.key'
+
+    def _caminho_na_pasta_licencas(self, pasta: str, nome_arquivo: str, caminho_atual: Optional[str]) -> Optional[str]:
+        """Caminho do .key na pasta de licenças do módulo (criada se não existir).
+
+        Pede confirmação para sobrescrever, exceto quando é o mesmo arquivo que
+        está aberto (carregado ou já salvo nesta sessão). None = cancelado.
+        """
+        try:
+            os.makedirs(pasta, exist_ok=True)
+        except OSError as e:
+            QMessageBox.critical(self, 'Erro', f'Não foi possível criar a pasta de licenças:\n{pasta}\n\n{e}')
+            return None
+        path = os.path.join(pasta, nome_arquivo)
+        mesmo_arquivo = bool(caminho_atual) and os.path.normcase(os.path.abspath(caminho_atual)) == os.path.normcase(path)
+        if os.path.exists(path) and not mesmo_arquivo:
+            resp = QMessageBox.question(self, 'Confirmar', f'O arquivo {path} já existe. Sobrescrever?')
+            if resp != QMessageBox.Yes:
+                return None
+        return path
+
+    @staticmethod
+    def _abrir_pasta_licencas(path: str) -> None:
+        """Abre no Explorer a pasta do módulo onde o .key foi gravado, com o arquivo selecionado."""
+        try:
+            import subprocess
+            subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
+        except Exception:
+            try:
+                os.startfile(os.path.dirname(path))
+            except Exception:
+                pass
 
     def _build_file_buttons(self, on_new: Callable, on_load: Callable, on_save: Callable) -> QVBoxLayout:
         """Grupo 'Arquivo' com os botões Novo, Carregar e Salvar licença."""
@@ -747,18 +779,11 @@ class LicencaWindow(QMainWindow):
             QMessageBox.warning(self, 'Dados inválidos', str(e))
             return
 
-        path = self.current_path
+        # Grava sempre na pasta de licenças do CSColetor; nome do arquivo: primeira empresa da licença
+        path = self._caminho_na_pasta_licencas(
+            LICENCAS_DIR_CSCOLETOR, self._nome_arquivo_padrao('Licenca_CSCollectManager', nomes), self.current_path)
         if not path:
-            # nome do arquivo: primeira empresa da licença
-            default_name = self._nome_arquivo_padrao('Licenca_CSCollectManager', nomes)
-            path, _ = QFileDialog.getSaveFileName(self, 'Salvar licença', default_name, 'License files (*.key);;All files (*)')
-            if not path:
-                return
-
-        if os.path.exists(path):
-            resp = QMessageBox.question(self, 'Confirmar', f'O arquivo {path} já existe. Sobrescrever?')
-            if resp != QMessageBox.Yes:
-                return
+            return
 
         try:
             # Obtém token de autorização e database_url da configuração da API
@@ -841,6 +866,7 @@ class LicencaWindow(QMainWindow):
             
             self.current_path = path
             QMessageBox.information(self, 'OK', msg)
+            self._abrir_pasta_licencas(path)
         except Exception as e:
             QMessageBox.critical(self, 'Erro', f'Falha ao salvar: {e}')
 
@@ -1234,19 +1260,13 @@ class LicencaWindow(QMainWindow):
                 return
             if resp == QMessageBox.No:
                 chave_anterior = None
-            # O nome do arquivo inclui o tipo: pede um arquivo novo
+            # O nome do arquivo inclui o tipo: vira um arquivo novo
             path = None
 
+        # Grava sempre na pasta de licenças do CSAgente, com o nome padrão (cliente + tipo)
+        path = self._caminho_na_pasta_licencas(LICENCAS_DIR_CSAGENTE, nome_arquivo_licenca_csagente(nomes, tipo), path)
         if not path:
-            default_name = nome_arquivo_licenca_csagente(nomes, tipo)
-            path, _ = QFileDialog.getSaveFileName(self, 'Salvar licença do CSAgente', default_name, 'License files (*.key);;All files (*)')
-            if not path:
-                return
-
-        if os.path.exists(path):
-            resp = QMessageBox.question(self, 'Confirmar', f'O arquivo {path} já existe. Sobrescrever?')
-            if resp != QMessageBox.Yes:
-                return
+            return
 
         meta = {
             'tipo_licenca': tipo,
@@ -1280,6 +1300,7 @@ class LicencaWindow(QMainWindow):
         except Exception as e:
             msg = f'Licença salva em: {path}\n\n⚠ Aviso: falha ao registrar no banco CSAgente: {e}'
         QMessageBox.information(self, 'OK', msg)
+        self._abrir_pasta_licencas(path)
 
     def _carregar_cliente_csagente_do_painel(self, row: int, column: int) -> None:
         """Duplo clique em 'Clientes CSAgente' carrega o registro na aba CSAgente.

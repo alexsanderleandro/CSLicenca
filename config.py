@@ -16,6 +16,11 @@ def get_app_dir():
         return os.path.dirname(os.path.abspath(__file__))
 
 
+# Pastas onde as licenças (.key) geradas são gravadas, uma por módulo
+LICENCAS_DIR = r'C:\CEOSoftware\Python\CSLicenca\Licencas'
+LICENCAS_DIR_CSCOLETOR = os.path.join(LICENCAS_DIR, 'CSColetor')
+LICENCAS_DIR_CSAGENTE = os.path.join(LICENCAS_DIR, 'CSAgente')
+
 CONFIG_FILENAME = 'cslicenca_config.json'
 # Nome usado antes da renomeação do projeto para CSLicenca; lido apenas como fallback.
 LEGACY_CONFIG_FILENAME = 'cscollect_config.json'
